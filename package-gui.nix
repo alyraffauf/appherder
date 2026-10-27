@@ -1,6 +1,5 @@
 {
-  buildGoModule,
-  callPackage,
+  buildGo127Module,
   glib,
   gobject-introspection,
   gtk4,
@@ -11,7 +10,7 @@
 }: let
   version = "dev";
 in
-  (buildGoModule.override {go = callPackage ./go.nix {};}) {
+  buildGo127Module {
     pname = "appherder-gui";
     inherit version;
     src = ./.;

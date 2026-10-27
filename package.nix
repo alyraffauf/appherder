@@ -1,12 +1,11 @@
 {
-  buildGoModule,
-  callPackage,
+  buildGo127Module,
   dwarfs,
   lib,
   makeWrapper,
   version ? "dev",
 }:
-(buildGoModule.override {go = callPackage ./go.nix {};}) {
+buildGo127Module {
   pname = "appherder";
   inherit version;
   src = ./.;
