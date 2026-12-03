@@ -54,8 +54,10 @@ in {
       default = {};
       description = ''
         Additional values for {file}`$XDG_CONFIG_HOME/appherder/config.toml`.
-        Use this option to define source overrides. The typed directory and
-        version options take precedence over values in this attribute set.
+        Use this option to define source overrides (`sources.<app>`) and
+        per-app environment variable overrides (`env.<app>`). The typed
+        directory and version options take precedence over values in this
+        attribute set.
       '';
     };
   };

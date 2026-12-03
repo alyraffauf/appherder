@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io"
 	"net/url"
+	"strings"
 
 	"github.com/alyraffauf/appherder/internal/appherder"
 	"github.com/spf13/cobra"
@@ -27,6 +28,7 @@ func newRootCommand(a appherder.App, stdout io.Writer, stderr io.Writer) *cobra.
 		newInstallCommand(a),
 		newUninstallCommand(a),
 		newListCommand(a),
+		newEnvCommand(a),
 		newLinkCommand(a),
 		newUnlinkCommand(a),
 		newSyncCommand(a),
@@ -251,6 +253,101 @@ func newUnlinkCommand(a appherder.App) *cobra.Command {
 			return nil
 		},
 	}
+}
+
+func newEnvCommand(a appherder.App) *cobra.Command {
+	runList := func(cmd *cobra.Command, args []string) error {
+		if len(args) == 1 {
+			vars, err := a.Env(args[0])
+			if err != nil {
+				return err
+			}
+			printAppEnv(cmd.OutOrStdout(), vars)
+			return nil
+		}
+		all, err := a.AllEnv()
+		if err != nil {
+			return err
+		}
+		printAllEnv(cmd.OutOrStdout(), all)
+		return nil
+	}
+
+	cmd := &cobra.Command{
+		Use:   "env [APP]",
+		Short: "Manage per-app environment variable overrides",
+		Long: "Shows or edits per-app environment variable overrides stored in config.toml.\n" +
+			"Overrides are written into the app's desktop launcher Exec lines and applied\n" +
+			"when launching from the GUI.",
+		Args: cobra.MaximumNArgs(1),
+		RunE: runList,
+	}
+
+	listCmd := &cobra.Command{
+		Use:   "list [APP]",
+		Short: "List environment variable overrides",
+		Args:  cobra.MaximumNArgs(1),
+		RunE:  runList,
+	}
+
+	setCmd := &cobra.Command{
+		Use:   "set APP KEY=VALUE [KEY=VALUE ...]",
+		Short: "Set environment variable overrides for an app",
+		Args:  cobra.MinimumNArgs(2),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			vars, err := parseEnvAssignments(args[1:])
+			if err != nil {
+				return err
+			}
+			if err := a.SetEnv(cmd.Context(), args[0], vars); err != nil {
+				return err
+			}
+			fmt.Fprintf(cmd.OutOrStdout(), "updated env for %s\n", appherder.NormalizeAppName(args[0]))
+			return nil
+		},
+	}
+
+	var unsetAll bool
+	unsetCmd := &cobra.Command{
+		Use:   "unset APP [KEY ...]",
+		Short: "Remove environment variable overrides for an app",
+		Args:  cobra.MinimumNArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if unsetAll {
+				if len(args) > 1 {
+					return fmt.Errorf("cannot pass variable names with --all")
+				}
+				if err := a.ClearEnv(cmd.Context(), args[0]); err != nil {
+					return err
+				}
+			} else {
+				if len(args) < 2 {
+					return fmt.Errorf("specify at least one variable name or use --all")
+				}
+				if err := a.UnsetEnv(cmd.Context(), args[0], args[1:]...); err != nil {
+					return err
+				}
+			}
+			fmt.Fprintf(cmd.OutOrStdout(), "updated env for %s\n", appherder.NormalizeAppName(args[0]))
+			return nil
+		},
+	}
+	unsetCmd.Flags().BoolVar(&unsetAll, "all", false, "Remove all environment variable overrides for the app")
+
+	cmd.AddCommand(listCmd, setCmd, unsetCmd)
+	return cmd
+}
+
+func parseEnvAssignments(args []string) (map[string]string, error) {
+	vars := make(map[string]string, len(args))
+	for _, arg := range args {
+		key, value, ok := strings.Cut(arg, "=")
+		if !ok {
+			return nil, fmt.Errorf("invalid assignment %q (expected KEY=VALUE)", arg)
+		}
+		vars[key] = value
+	}
+	return vars, nil
 }
 
 func newAutosyncCommand(a appherder.App) *cobra.Command {

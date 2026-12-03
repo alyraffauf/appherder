@@ -13,6 +13,7 @@ type App struct {
 	applicationsDir string
 	iconsDir        string
 	binDir          string
+	configPath      string
 	progress        Progress
 	config          Config
 }
@@ -21,13 +22,14 @@ type App struct {
 // ~/.config/appherder/config.toml. The applications directory honors
 // XDG_DATA_HOME.
 func NewApp() App {
-	cfg := loadConfig()
+	cfgPath := configPath()
+	cfg := loadConfig(cfgPath)
 	return NewAppWithDirs(
 		cfg.AppImagesDir,
 		filepath.Join(xdg.DataHome, "applications"),
 		filepath.Join(cfg.AppImagesDir, ".icons"),
 		cfg.BinDir,
-	).withConfig(cfg)
+	).withConfig(cfg).WithConfigPath(cfgPath)
 }
 
 // NewAppWithDirs returns an App that uses the given directories directly,
@@ -48,6 +50,12 @@ func NewAppWithDirs(appimagesDir, applicationsDir, iconsDir, binDir string) App 
 
 func (a App) withConfig(cfg Config) App {
 	a.config = cfg
+	return a
+}
+
+// WithConfigPath returns a copy of App that reads and writes config.toml at path.
+func (a App) WithConfigPath(path string) App {
+	a.configPath = path
 	return a
 }
 

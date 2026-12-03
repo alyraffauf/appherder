@@ -10,10 +10,11 @@ import (
 )
 
 type Config struct {
-	AppImagesDir     string                  `toml:"appimages_dir"`
-	MaxSavedVersions int                     `toml:"max_saved_versions"`
-	BinDir           string                  `toml:"bin_dir"`
-	Sources          map[string]SourceConfig `toml:"sources"`
+	AppImagesDir     string                       `toml:"appimages_dir"`
+	MaxSavedVersions int                          `toml:"max_saved_versions"`
+	BinDir           string                       `toml:"bin_dir"`
+	Sources          map[string]SourceConfig      `toml:"sources"`
+	Env              map[string]map[string]string `toml:"env"`
 }
 
 type SourceConfig struct {
@@ -31,15 +32,19 @@ func configPath() string {
 	return filepath.Join(xdg.ConfigHome, "appherder", "config.toml")
 }
 
-func loadConfig() Config {
+func defaultConfig() Config {
 	home, _ := os.UserHomeDir()
-	cfg := Config{
+	return Config{
 		AppImagesDir:     filepath.Join(home, "AppImages"),
 		MaxSavedVersions: 3,
 		BinDir:           filepath.Join(home, ".local", "bin"),
 	}
+}
 
-	data, err := os.ReadFile(configPath())
+func loadConfig(path string) Config {
+	cfg := defaultConfig()
+
+	data, err := os.ReadFile(path)
 	if err != nil {
 		return cfg
 	}
@@ -47,11 +52,7 @@ func loadConfig() Config {
 	if err := toml.Unmarshal(data, &cfg); err != nil {
 		fmt.Fprintf(os.Stderr, "Warning: Failed to parse config file: %v\n", err)
 		fmt.Fprintf(os.Stderr, "Using default configuration\n")
-		return Config{
-			AppImagesDir:     filepath.Join(home, "AppImages"),
-			MaxSavedVersions: 3,
-			BinDir:           filepath.Join(home, ".local", "bin"),
-		}
+		return defaultConfig()
 	}
 
 	if cfg.MaxSavedVersions < 1 {

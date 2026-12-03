@@ -110,6 +110,61 @@ func TestPatchDesktopFileSetsExecWhenMissing(t *testing.T) {
 	assertDesktopValue(t, desktop, desktopEntrySection, desktopOwnerKey, "true")
 }
 
+func TestPatchDesktopFileAppliesPerAppEnvOverridesToEntryAndActions(t *testing.T) {
+	app, home := newTestApp(t)
+	cfg := app.config
+	cfg.Env = map[string]map[string]string{
+		"example": {
+			"FOO":                "overridden",
+			"MOZ_ENABLE_WAYLAND": "1",
+		},
+		"other": {
+			"OTHER_VAR": "ignored",
+		},
+	}
+	app = app.withConfig(cfg)
+
+	desktop := desktopfile.Parse([]byte(sampleDesktopFile))
+	if err := app.patchDesktopFile(desktop, "example", ""); err != nil {
+		t.Fatal(err)
+	}
+
+	appimage := filepath.Join(home, "AppImages", "example.appimage")
+	assertDesktopExec(t, desktop, desktopEntrySection, []string{"env", "DESKTOPINTEGRATION=1", "FOO=overridden", "MOZ_ENABLE_WAYLAND=1", appimage, "%U"})
+	assertDesktopExec(t, desktop, "Desktop Action new-window", []string{"env", "DESKTOPINTEGRATION=1", "FOO=overridden", "MOZ_ENABLE_WAYLAND=1", appimage, "--new-window", "%U"})
+	assertDesktopExec(t, desktop, "Desktop Action new-private-window", []string{"env", "DESKTOPINTEGRATION=1", "FOO=overridden", "MOZ_ENABLE_WAYLAND=1", appimage, "--private-window", "%U"})
+}
+
+func TestPatchDesktopFileDisablesDBusActivationWhenEnvOverridden(t *testing.T) {
+	app, _ := newTestApp(t)
+	cfg := app.config
+	cfg.Env = map[string]map[string]string{
+		"example": {"FOO": "1"},
+	}
+	app = app.withConfig(cfg)
+
+	desktop := desktopfile.Parse([]byte("[Desktop Entry]\nType=Application\nName=Example\nDBusActivatable=true\nExec=example %U\n"))
+	if err := app.patchDesktopFile(desktop, "example", ""); err != nil {
+		t.Fatal(err)
+	}
+	assertDesktopValue(t, desktop, desktopEntrySection, "DBusActivatable", "false")
+}
+
+func TestPatchDesktopFileAppliesEnvOverridesWhenExecMissing(t *testing.T) {
+	app, home := newTestApp(t)
+	cfg := app.config
+	cfg.Env = map[string]map[string]string{
+		"foo": {"TERM_MODE": "fast"},
+	}
+	app = app.withConfig(cfg)
+
+	desktop := desktopfile.Parse([]byte("[Desktop Entry]\nType=Application\nName=Foo\n"))
+	if err := app.patchDesktopFile(desktop, "foo", ""); err != nil {
+		t.Fatal(err)
+	}
+	assertDesktopExec(t, desktop, desktopEntrySection, []string{"env", "TERM_MODE=fast", filepath.Join(home, "AppImages", "foo.appimage")})
+}
+
 func assertDesktopValue(t *testing.T, desktop *desktopfile.File, section string, key string, want string) {
 	t.Helper()
 

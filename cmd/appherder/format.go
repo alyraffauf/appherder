@@ -3,7 +3,9 @@ package main
 import (
 	"fmt"
 	"io"
+	"maps"
 	"path/filepath"
+	"slices"
 	"text/tabwriter"
 
 	"github.com/alyraffauf/appherder/internal/appherder"
@@ -70,6 +72,33 @@ func printUpgradeApplied(out io.Writer, checks []appherder.UpgradeCheck, applied
 	}
 	if len(applied) == 0 {
 		fmt.Fprintln(out, "everything is up to date")
+	}
+}
+
+func printAppEnv(out io.Writer, vars map[string]string) {
+	for _, k := range slices.Sorted(maps.Keys(vars)) {
+		fmt.Fprintf(out, "%s=%s\n", k, vars[k])
+	}
+}
+
+func printAllEnv(out io.Writer, all map[string]map[string]string) {
+	tw := tabwriter.NewWriter(out, 0, 0, 2, ' ', 0)
+	wroteHeader := false
+	for _, appName := range slices.Sorted(maps.Keys(all)) {
+		vars := all[appName]
+		if len(vars) == 0 {
+			continue
+		}
+		if !wroteHeader {
+			fmt.Fprintln(tw, "APP\tVARIABLE")
+			wroteHeader = true
+		}
+		for _, k := range slices.Sorted(maps.Keys(vars)) {
+			fmt.Fprintf(tw, "%s\t%s=%s\n", appName, k, vars[k])
+		}
+	}
+	if wroteHeader {
+		tw.Flush()
 	}
 }
 

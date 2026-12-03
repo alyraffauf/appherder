@@ -26,6 +26,9 @@ pattern = "LibreWolf-*.AppImage"
 [sources.myapp]
 type = "static"
 url = "https://example.com/MyApp-latest.AppImage"
+
+[env.firefox]
+MOZ_ENABLE_WAYLAND = "1"
 ```
 
 ## Settings
@@ -96,3 +99,29 @@ A zsync control file at a fixed URL.
 type = "zsync"
 url = "https://example.com/App-latest.AppImage.zsync"
 ```
+
+## Environment variable overrides
+
+The `[env]` table sets per-app environment variable overrides. The key is the app name (the filename without `.appimage`).
+
+```toml
+[env.firefox]
+MOZ_ENABLE_WAYLAND = "1"
+MOZ_USE_XINPUT2 = "1"
+
+[env.obsidian]
+ELECTRON_OZONE_PLATFORM_HINT = "auto"
+```
+
+Overrides are written into the app's `.desktop` file `Exec=` lines (both `[Desktop Entry]` and any `[Desktop Action ...]` entries), replacing any matching variable from the upstream desktop file, and are also passed when launching the app from the GUI.
+
+You can manage overrides from the CLI as well:
+
+```bash
+appherder env set firefox MOZ_ENABLE_WAYLAND=1
+appherder env firefox
+appherder env unset firefox MOZ_ENABLE_WAYLAND
+appherder env unset --all firefox
+```
+
+After editing `config.toml` directly, run `appherder sync` to update existing `.desktop` files. `appherder env set` and `appherder env unset` update the installed `.desktop` file immediately.

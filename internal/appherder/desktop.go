@@ -22,6 +22,13 @@ func findDesktopFile(fsys fs.FS) (*desktopfile.File, string, error) {
 	return desktopfile.FirstInFS(fsys, "*.desktop", "default.desktop")
 }
 
+func synthesizeCLIDesktop(name string) *desktopfile.File {
+	return desktopfile.Parse([]byte(fmt.Sprintf(
+		"[Desktop Entry]\nType=Application\nName=%s\nTerminal=true\n",
+		name,
+	)))
+}
+
 // isManagedDesktop reports whether path is owned by appherder.
 func isManagedDesktop(path string) (bool, error) {
 	desktop, err := desktopfile.Read(path)
@@ -57,6 +64,10 @@ func managedApps(applicationsDir string) ([]string, error) {
 
 func (a App) patchDesktopFile(desktop *desktopfile.File, appName string, iconPath string) error {
 	appimage := filepath.Join(a.appimagesDir, appName+".appimage")
+	envOverrides, err := a.Env(appName)
+	if err != nil {
+		return err
+	}
 
 	desktop.Set(desktopEntrySection, desktopOwnerKey, "true")
 	if iconPath != "" {
@@ -64,18 +75,21 @@ func (a App) patchDesktopFile(desktop *desktopfile.File, appName string, iconPat
 	}
 	desktop.Set(desktopEntrySection, "TryExec", appimage)
 
-	if execCmd, ok := desktop.Get(desktopEntrySection, "Exec"); ok {
-		desktop.Set(desktopEntrySection, "Exec", patchExecCommand(execCmd, appimage))
-	} else {
-		desktop.Set(desktopEntrySection, "Exec", appimage)
+	if len(envOverrides) > 0 {
+		if activatable, ok := desktop.Get(desktopEntrySection, "DBusActivatable"); ok && strings.EqualFold(activatable, "true") {
+			desktop.Set(desktopEntrySection, "DBusActivatable", "false")
+		}
 	}
+
+	execCmd, _ := desktop.Get(desktopEntrySection, "Exec")
+	desktop.Set(desktopEntrySection, "Exec", patchExecCommand(execCmd, appimage, envOverrides))
 
 	for _, section := range desktop.Sections() {
 		if !strings.HasPrefix(section.Name, desktopfile.ActionSectionStart) {
 			continue
 		}
-		if execCmd, ok := section.Get("Exec"); ok {
-			desktop.Set(section.Name, "Exec", patchExecCommand(execCmd, appimage))
+		if actionExec, ok := section.Get("Exec"); ok {
+			desktop.Set(section.Name, "Exec", patchExecCommand(actionExec, appimage, envOverrides))
 		}
 	}
 

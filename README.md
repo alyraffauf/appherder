@@ -130,6 +130,14 @@ appherder unlink foo            # removes it
 
 Uninstall cleans up the symlink automatically.
 
+Override environment variables for an app's desktop launcher and GUI launch:
+
+```bash
+appherder env set foo MOZ_ENABLE_WAYLAND=1
+appherder env foo
+appherder env unset foo MOZ_ENABLE_WAYLAND
+```
+
 Installing copies the AppImage into `~/AppImages`. That folder is the source of truth: add or remove files there and `appherder sync` matches your launchers to it.
 
 ```bash
@@ -162,7 +170,7 @@ Some AppImages are signed by their publisher. The first time AppHerder installs 
 
 ## Configuration
 
-AppHerder's directories and update sources can be customized via `~/.config/appherder/config.toml`. See [Configuration](docs/Configuration.md) for all options.
+AppHerder's directories, update sources, and per-app environment variables can be customized via `~/.config/appherder/config.toml`. See [Configuration](docs/Configuration.md) for all options.
 
 ## Under the hood
 

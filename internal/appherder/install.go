@@ -72,10 +72,7 @@ func (a App) install(ctx context.Context, appimage string, want expectedChecksum
 
 	// CLI AppImages often omit desktop files; synthesize one so Sync can track them.
 	if desktop == nil {
-		desktop = desktopfile.Parse([]byte(fmt.Sprintf(
-			"[Desktop Entry]\nType=Application\nName=%s\nTerminal=true\n",
-			appNameFromPath(appimage),
-		)))
+		desktop = synthesizeCLIDesktop(appNameFromPath(appimage))
 	}
 
 	// Patch before filesystem writes so a failure installs nothing.

@@ -5,8 +5,10 @@ package main
 import (
 	"context"
 	"fmt"
+	"maps"
 	"net/url"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/alyraffauf/appherder/internal/appherder"
@@ -389,10 +391,14 @@ func (w *mainWindow) appDetailsView(info appherder.AppInfo) *adw.ToolbarView {
 	content := gtk.NewBox(gtk.OrientationVertical, 0)
 	content.Append(hero)
 
+	groups := gtk.NewBox(gtk.OrientationVertical, 24)
+	groups.Append(details)
+	groups.Append(w.envGroup(info))
+
 	clamp := adw.NewClamp()
 	clamp.SetMaximumSize(560)
 	clamp.SetTighteningThreshold(520)
-	clamp.SetChild(details)
+	clamp.SetChild(groups)
 	clamp.SetMarginStart(24)
 	clamp.SetMarginEnd(24)
 	clamp.SetMarginBottom(24)
@@ -406,6 +412,148 @@ func (w *mainWindow) appDetailsView(info appherder.AppInfo) *adw.ToolbarView {
 	toolbar.AddTopBar(header)
 	toolbar.SetContent(scroller)
 	return toolbar
+}
+
+func (w *mainWindow) envGroup(info appherder.AppInfo) *adw.PreferencesGroup {
+	group := adw.NewPreferencesGroup()
+	group.SetTitle("Environment Variables")
+
+	addBtn := gtk.NewButtonFromIconName("list-add-symbolic")
+	addBtn.AddCSSClass("flat")
+	addBtn.SetTooltipText("Add Environment Variable")
+	addBtn.SetSensitive(w.busy == 0)
+	addBtn.ConnectClicked(func() { w.promptEnvVar(info, "", "") })
+	group.SetHeaderSuffix(addBtn)
+
+	vars, err := w.app.Env(appKey(info))
+	if err != nil {
+		row := adw.NewActionRow()
+		row.SetUseMarkup(false)
+		row.SetTitle("Could not read overrides")
+		row.SetSubtitle(err.Error())
+		group.Add(row)
+		return group
+	}
+
+	if len(vars) == 0 {
+		row := adw.NewActionRow()
+		row.SetUseMarkup(false)
+		row.SetTitle("No overrides configured")
+		row.SetSubtitle("Overrides apply to the desktop launcher and Launch button")
+		group.Add(row)
+		return group
+	}
+
+	for _, key := range slices.Sorted(maps.Keys(vars)) {
+		envKey := key
+		envVal := vars[envKey]
+
+		row := adw.NewActionRow()
+		row.SetUseMarkup(false)
+		row.SetTitle(envKey)
+		if envVal == "" {
+			row.SetSubtitle("(empty)")
+		} else {
+			row.SetSubtitle(envVal)
+		}
+
+		editBtn := gtk.NewButtonFromIconName("document-edit-symbolic")
+		editBtn.AddCSSClass("flat")
+		editBtn.SetVAlign(gtk.AlignCenter)
+		editBtn.SetTooltipText("Edit " + envKey)
+		editBtn.SetSensitive(w.busy == 0)
+		editBtn.ConnectClicked(func() { w.promptEnvVar(info, envKey, envVal) })
+		row.AddSuffix(editBtn)
+
+		removeBtn := gtk.NewButtonFromIconName("user-trash-symbolic")
+		removeBtn.AddCSSClass("flat")
+		removeBtn.SetVAlign(gtk.AlignCenter)
+		removeBtn.SetTooltipText("Remove " + envKey)
+		removeBtn.SetSensitive(w.busy == 0)
+		removeBtn.ConnectClicked(func() { w.removeEnvVar(info, envKey) })
+		row.AddSuffix(removeBtn)
+
+		group.Add(row)
+	}
+	return group
+}
+
+func (w *mainWindow) promptEnvVar(info appherder.AppInfo, existingKey, existingValue string) {
+	isEdit := existingKey != ""
+
+	form := gtk.NewBox(gtk.OrientationVertical, 8)
+
+	var nameEntry *gtk.Entry
+	if isEdit {
+		nameLabel := gtk.NewLabel(existingKey)
+		nameLabel.SetXAlign(0)
+		nameLabel.AddCSSClass("heading")
+		form.Append(nameLabel)
+	} else {
+		nameLabel := gtk.NewLabel("Name")
+		nameLabel.SetXAlign(0)
+		nameEntry = gtk.NewEntry()
+		nameEntry.SetPlaceholderText("MOZ_ENABLE_WAYLAND")
+		nameEntry.SetHExpand(true)
+		form.Append(nameLabel)
+		form.Append(nameEntry)
+	}
+
+	valueLabel := gtk.NewLabel("Value")
+	valueLabel.SetXAlign(0)
+	valueEntry := gtk.NewEntry()
+	valueEntry.SetPlaceholderText("1")
+	valueEntry.SetText(existingValue)
+	valueEntry.SetHExpand(true)
+	form.Append(valueLabel)
+	form.Append(valueEntry)
+
+	title := "Add Environment Variable"
+	confirmLabel := "Add"
+	if isEdit {
+		title = "Edit Environment Variable"
+		confirmLabel = "Save"
+	}
+
+	dialog := adw.NewAlertDialog(title, "Override an environment variable for "+info.Name+".")
+	dialog.SetExtraChild(form)
+	dialog.AddResponse("cancel", "Cancel")
+	dialog.AddResponse("save", confirmLabel)
+	dialog.SetCloseResponse("cancel")
+	dialog.SetDefaultResponse("save")
+	dialog.SetResponseAppearance("save", adw.ResponseSuggested)
+	dialog.ConnectResponse(func(response string) {
+		if response != "save" {
+			return
+		}
+		key := existingKey
+		if nameEntry != nil {
+			key = strings.TrimSpace(nameEntry.Text())
+		}
+		val := valueEntry.Text()
+		if err := appherder.ValidateEnvKey(key); err != nil {
+			w.showError("Invalid Environment Variable", err.Error())
+			return
+		}
+		if err := appherder.ValidateEnvValue(val); err != nil {
+			w.showError("Invalid Environment Variable", err.Error())
+			return
+		}
+		w.saveEnvVar(info, key, val)
+	})
+	dialog.Present(w)
+}
+
+func (w *mainWindow) saveEnvVar(info appherder.AppInfo, key, value string) {
+	w.run("Saving environment variable", func() (string, error) {
+		return "", w.app.SetEnv(context.Background(), appKey(info), map[string]string{key: value})
+	})
+}
+
+func (w *mainWindow) removeEnvVar(info appherder.AppInfo, key string) {
+	w.run("Removing environment variable", func() (string, error) {
+		return "", w.app.UnsetEnv(context.Background(), appKey(info), key)
+	})
 }
 
 func appIcon(info appherder.AppInfo, size int) *gtk.Image {
