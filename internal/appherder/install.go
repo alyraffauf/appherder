@@ -10,11 +10,16 @@ import (
 	"github.com/alyraffauf/goxdgdesktop/desktopfile"
 )
 
-func (a App) Install(appimage string) (string, error) {
-	return a.install(context.Background(), appimage, expectedChecksum{})
+type installOptions struct {
+	want         expectedChecksum
+	expectedName string
 }
 
-func (a App) install(ctx context.Context, appimage string, want expectedChecksum) (appName string, err error) {
+func (a App) Install(appimage string) (string, error) {
+	return a.install(context.Background(), appimage, installOptions{})
+}
+
+func (a App) install(ctx context.Context, appimage string, opts installOptions) (appName string, err error) {
 	appimage, err = filepath.Abs(appimage)
 	if err != nil {
 		return "", fmt.Errorf("resolve AppImage path %q: %w", appimage, err)
@@ -22,7 +27,7 @@ func (a App) install(ctx context.Context, appimage string, want expectedChecksum
 
 	// Verify before openAppImage, because DwarFS extraction executes the AppImage.
 	// Defer pinned-key checks until the desktop file reveals the app name.
-	fingerprint, err := verifyAppImage(appimage, "", want)
+	fingerprint, err := verifyAppImage(appimage, "", opts.want)
 	if err != nil {
 		return "", err
 	}
@@ -46,7 +51,14 @@ func (a App) install(ctx context.Context, appimage string, want expectedChecksum
 	}
 
 	icon := resolveIcon(fsys)
-	appName = deriveAppName(desktop, desktopName, appimage)
+	if desktop == nil && desktopName == "" && opts.expectedName != "" {
+		appName = opts.expectedName
+	} else {
+		appName = deriveAppName(desktop, desktopName, appimage)
+	}
+	if opts.expectedName != "" && appName != opts.expectedName {
+		return "", nameMismatchError(opts.expectedName, appName)
+	}
 
 	pinned := a.pinnedSigningKey(appName)
 	if pinned != "" {
@@ -72,7 +84,11 @@ func (a App) install(ctx context.Context, appimage string, want expectedChecksum
 
 	// CLI AppImages often omit desktop files; synthesize one so Sync can track them.
 	if desktop == nil {
-		desktop = synthesizeCLIDesktop(appNameFromPath(appimage))
+		displayName := appNameFromPath(appimage)
+		if opts.expectedName != "" {
+			displayName = opts.expectedName
+		}
+		desktop = synthesizeCLIDesktop(displayName)
 	}
 
 	// Patch before filesystem writes so a failure installs nothing.
@@ -126,7 +142,21 @@ func (a App) InstallFromURL(ctx context.Context, url string) (string, error) {
 		return "", err
 	}
 	defer os.Remove(tmpName)
-	return a.install(ctx, tmpName, expectedChecksum{})
+	return a.install(ctx, tmpName, installOptions{})
+}
+
+func (a App) installRelease(ctx context.Context, rel Release, prefix, label, expectedName string) error {
+	tmpName, err := downloadToTemp(ctx, rel.URL, prefix, a.progress, label)
+	if err != nil {
+		return err
+	}
+	defer os.Remove(tmpName)
+
+	_, err = a.install(ctx, tmpName, installOptions{
+		want:         rel.expectedChecksum(),
+		expectedName: expectedName,
+	})
+	return err
 }
 
 // deriveAppName picks the canonical install name: the desktop entry's Name

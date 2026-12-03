@@ -2,7 +2,6 @@ package appherder
 
 import (
 	"context"
-	"os"
 	"path/filepath"
 	"strings"
 )
@@ -93,12 +92,5 @@ func (a App) checkOne(ctx context.Context, file string) UpgradeCheck {
 }
 
 func (a App) applyUpgrade(ctx context.Context, name string, rel Release) error {
-	tmpName, err := downloadToTemp(ctx, rel.URL, "appherder-upgrade", a.progress, name)
-	if err != nil {
-		return err
-	}
-	defer os.Remove(tmpName)
-
-	_, err = a.install(ctx, tmpName, rel.expectedChecksum())
-	return err
+	return a.installRelease(ctx, rel, "appherder-upgrade", name, "")
 }

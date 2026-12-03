@@ -44,6 +44,22 @@ func printSyncResult(out io.Writer, result appherder.SyncResult) {
 	}
 }
 
+func printEnsureResults(out io.Writer, results []appherder.EnsureResult) int {
+	failed := 0
+	for _, res := range results {
+		if res.Err != nil {
+			failed++
+			fmt.Fprintf(out, "failed %s: %v\n", res.Name, res.Err)
+			continue
+		}
+		if res.Skipped {
+			continue
+		}
+		fmt.Fprintf(out, "installed %s\n", res.Name)
+	}
+	return failed
+}
+
 func printUpgradeChecks(out io.Writer, checks []appherder.UpgradeCheck) {
 	available := 0
 	for _, check := range checks {

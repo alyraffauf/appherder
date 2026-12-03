@@ -153,7 +153,7 @@ func (a App) updateConfigEnv(appName string, mutate func(map[string]string) map[
 		return fmt.Errorf("create config directory %s: %w", filepath.Dir(targetPath), err)
 	}
 
-	unlock, err := lockConfigFile(targetPath)
+	unlock, err := lockFile(filepath.Join(filepath.Dir(targetPath), "."+filepath.Base(targetPath)+".lock"))
 	if err != nil {
 		return err
 	}
@@ -232,21 +232,19 @@ func resolveWritableConfigPath(path string) (string, os.FileMode, error) {
 	return target, perm, nil
 }
 
-// lockConfigFile serializes concurrent read-modify-write updates via flock on a
-// sibling lock file so atomic renames of config.toml keep working cleanly.
-func lockConfigFile(targetPath string) (func(), error) {
-	lockPath := filepath.Join(filepath.Dir(targetPath), "."+filepath.Base(targetPath)+".lock")
-	lockFile, err := os.OpenFile(lockPath, os.O_CREATE|os.O_RDWR, 0o600)
+// lockFile serializes concurrent operations across processes via flock.
+func lockFile(lockPath string) (func(), error) {
+	f, err := os.OpenFile(lockPath, os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil {
-		return nil, fmt.Errorf("open config lock %s: %w", lockPath, err)
+		return nil, fmt.Errorf("open lock %s: %w", lockPath, err)
 	}
-	if err := syscall.Flock(int(lockFile.Fd()), syscall.LOCK_EX); err != nil {
-		lockFile.Close()
-		return nil, fmt.Errorf("lock config %s: %w", lockPath, err)
+	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX); err != nil {
+		f.Close()
+		return nil, fmt.Errorf("lock %s: %w", lockPath, err)
 	}
 	return func() {
-		_ = syscall.Flock(int(lockFile.Fd()), syscall.LOCK_UN)
-		_ = lockFile.Close()
+		_ = syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
+		_ = f.Close()
 	}, nil
 }
 

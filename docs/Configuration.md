@@ -50,6 +50,8 @@ appherder autoupgrade
 
 The `[sources]` table overrides the update source for an app, taking priority over the embedded `.upd_info` ELF section. The key is the app name (the filename without `.appimage`).
 
+Run `appherder ensure` to install any configured `[sources]` apps that are not yet present in `~/AppImages`, or `appherder ensure <app>` to install specific ones. Already-installed apps are skipped without making network requests.
+
 ### github
 
 GitHub Releases.

@@ -41,6 +41,14 @@ type SyncResult struct {
 // (entries left by another tool). Per-file errors are included in the result
 // rather than aborting the pass.
 func (a App) Sync(ctx context.Context, force bool) (SyncResult, error) {
+	if _, err := os.Stat(a.appimagesDir); err == nil {
+		unlock, err := lockFile(filepath.Join(a.appimagesDir, ".appherder.lock"))
+		if err != nil {
+			return SyncResult{}, err
+		}
+		defer unlock()
+	}
+
 	existing, err := managedApps(a.applicationsDir)
 	if err != nil {
 		return SyncResult{}, err
@@ -57,7 +65,7 @@ func (a App) Sync(ctx context.Context, force bool) (SyncResult, error) {
 
 	// parallelMap preserves input order, so results stay deterministic.
 	installResults := parallelMap(ctx, files, installConcurrency, func(ctx context.Context, f string) SyncInstall {
-		name, err := a.install(ctx, f, expectedChecksum{})
+		name, err := a.install(ctx, f, installOptions{})
 		return SyncInstall{File: f, AppName: name, Err: err}
 	})
 

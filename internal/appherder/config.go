@@ -41,23 +41,33 @@ func defaultConfig() Config {
 	}
 }
 
-func loadConfig(path string) Config {
+func readConfigFile(path string) (Config, error) {
 	cfg := defaultConfig()
 
 	data, err := os.ReadFile(path)
 	if err != nil {
-		return cfg
+		return cfg, err
 	}
 
 	if err := toml.Unmarshal(data, &cfg); err != nil {
-		fmt.Fprintf(os.Stderr, "Warning: Failed to parse config file: %v\n", err)
-		fmt.Fprintf(os.Stderr, "Using default configuration\n")
-		return defaultConfig()
+		return defaultConfig(), fmt.Errorf("parse config %s: %w", path, err)
 	}
 
 	if cfg.MaxSavedVersions < 1 {
 		cfg.MaxSavedVersions = 1
 	}
 
+	return cfg, nil
+}
+
+func loadConfig(path string) Config {
+	cfg, err := readConfigFile(path)
+	if err != nil {
+		if !os.IsNotExist(err) {
+			fmt.Fprintf(os.Stderr, "Warning: Failed to load config file: %v\n", err)
+			fmt.Fprintf(os.Stderr, "Using default configuration\n")
+		}
+		return defaultConfig()
+	}
 	return cfg
 }

@@ -91,8 +91,12 @@ func (sc SourceConfig) ToSource() (Source, error) {
 			pattern: sc.Pattern,
 		}, nil
 	case "gitlab":
+		host := sc.Host
+		if host == "" {
+			host = "gitlab.com"
+		}
 		return gitlabReleaseSource{
-			host:    sc.Host,
+			host:    host,
 			project: sc.Project,
 			tag:     sc.Tag,
 			pattern: sc.Pattern,

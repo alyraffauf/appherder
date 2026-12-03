@@ -78,13 +78,27 @@ modules = [
 
     # Optional: check for upgrades every 24 hours.
     services.appherder.upgrade.enable = true;
+
+    # Optional: declaratively seed AppImages and env overrides.
+    programs.appherder.apps.t3_code_beta = {
+      source = {
+        type = "github";
+        owner = "pingdotgg";
+        repo = "t3code";
+        tag = "latest";
+        pattern = "T3-Code-x86_64.AppImage";
+      };
+      env.T3CODE_HOME = "${config.home.homeDirectory}/.t3-desktop";
+    };
   }
 ];
 ```
 
 The program module installs AppHerder and creates `~/AppImages` and its writable
-support directories. The service options control sync and upgrades separately.
-Both services remain disabled unless you enable them.
+support directories. Any app under `programs.appherder.apps` with a `source` is
+installed automatically when missing via `appherder-ensure.service`. The service
+options control sync and upgrades separately. Both services remain disabled
+unless you enable them.
 
 ### Build from source
 

@@ -26,6 +26,7 @@ func newRootCommand(a appherder.App, stdout io.Writer, stderr io.Writer) *cobra.
 	cmd.SetErr(stderr)
 	cmd.AddCommand(
 		newInstallCommand(a),
+		newEnsureCommand(a),
 		newUninstallCommand(a),
 		newListCommand(a),
 		newEnvCommand(a),
@@ -64,6 +65,28 @@ func newInstallCommand(a appherder.App) *cobra.Command {
 				return err
 			}
 			fmt.Fprintf(cmd.OutOrStdout(), "installed %s\n", name)
+			return nil
+		},
+	}
+}
+
+func newEnsureCommand(a appherder.App) *cobra.Command {
+	return &cobra.Command{
+		Use:   "ensure [APP ...]",
+		Short: "Install missing apps configured in [sources]",
+		Long: "Installs apps configured under [sources] in config.toml that are not yet in\n" +
+			"~/AppImages. With no arguments, every configured source is checked.",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			progress := newCliProgress(cmd.ErrOrStderr())
+			results, err := a.WithProgress(progress).Ensure(cmd.Context(), args...)
+			progress.Done()
+			if err != nil {
+				return err
+			}
+			failed := printEnsureResults(cmd.OutOrStdout(), results)
+			if failed > 0 {
+				return fmt.Errorf("%d app(s) failed to install", failed)
+			}
 			return nil
 		},
 	}
