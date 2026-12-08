@@ -1036,6 +1036,8 @@ func sourceLabel(source string) string {
 		return "zsync"
 	case "static":
 		return "Static URL"
+	case "json":
+		return "JSON feed"
 	default:
 		return source
 	}

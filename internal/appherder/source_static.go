@@ -38,17 +38,17 @@ func (s staticURLSource) Latest(ctx context.Context) (Release, error) {
 	return rel, nil
 }
 
-// probe reads headers with HEAD, falling back to GET for servers that reject it.
-// The caller closes the response body.
-func (s staticURLSource) probe(ctx context.Context) (*http.Response, error) {
+// probeURL reads headers with HEAD, falling back to GET for servers that reject
+// HEAD with 405 or 501. The caller closes the response body.
+func probeURL(ctx context.Context, rawURL string) (*http.Response, error) {
 	for _, method := range []string{http.MethodHead, http.MethodGet} {
-		req, err := http.NewRequestWithContext(ctx, method, s.url, nil)
+		req, err := http.NewRequestWithContext(ctx, method, rawURL, nil)
 		if err != nil {
 			return nil, err
 		}
 		resp, err := httpClient.Do(req)
 		if err != nil {
-			return nil, fmt.Errorf("probe %s: %w", s.url, err)
+			return nil, fmt.Errorf("probe %s: %w", rawURL, err)
 		}
 		if resp.StatusCode == http.StatusOK {
 			return resp, nil
@@ -57,7 +57,11 @@ func (s staticURLSource) probe(ctx context.Context) (*http.Response, error) {
 		if method == http.MethodHead && (resp.StatusCode == http.StatusMethodNotAllowed || resp.StatusCode == http.StatusNotImplemented) {
 			continue
 		}
-		return nil, fmt.Errorf("probe %s: %s", s.url, resp.Status)
+		return nil, fmt.Errorf("probe %s: %s", rawURL, resp.Status)
 	}
-	return nil, fmt.Errorf("probe %s: no usable response", s.url)
+	return nil, fmt.Errorf("probe %s: no usable response", rawURL)
+}
+
+func (s staticURLSource) probe(ctx context.Context) (*http.Response, error) {
+	return probeURL(ctx, s.url)
 }
