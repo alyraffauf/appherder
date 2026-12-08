@@ -30,6 +30,7 @@ self: {
   requiredSourceFields = {
     github = ["owner" "repo" "pattern"];
     gitlab = ["project" "pattern"];
+    json = ["url"];
     static = ["url"];
     zsync = ["url"];
   };
@@ -104,7 +105,7 @@ in {
             type = lib.types.nullOr (lib.types.submodule {
               options = {
                 type = lib.mkOption {
-                  type = lib.types.enum ["github" "gitlab" "static" "zsync"];
+                  type = lib.types.enum ["github" "gitlab" "json" "static" "zsync"];
                   description = "Update and install source type.";
                 };
                 owner = optionalString "GitHub repository owner (for `github` sources).";
@@ -113,7 +114,10 @@ in {
                 project = optionalString "GitLab project path (for `gitlab` sources, e.g. `group/project`).";
                 tag = optionalString "Release tag for `github` or `gitlab` sources (defaults to `latest`).";
                 pattern = optionalString "Glob pattern matching the release asset filename.";
-                url = optionalString "Direct AppImage or zsync URL (for `static` and `zsync` sources).";
+                url = optionalString "Direct AppImage URL, zsync URL, or JSON feed URL (for `static`, `zsync`, and `json` sources).";
+                version_key = optionalString "Dot-separated path to the version field (for `json` sources; defaults to `version`).";
+                url_key = optionalString "Dot-separated path to the AppImage URL field (for `json` sources; defaults to `downloadUrl`).";
+                sha256_key = optionalString "Dot-separated path to the SHA-256 field (for `json` sources). When unset, freshness uses Last-Modified, then Content-Length.";
               };
             });
             default = null;

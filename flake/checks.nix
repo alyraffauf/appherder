@@ -43,6 +43,15 @@
             };
             env.EXAMPLE_HOME = "/home/appherder-test/.example";
           };
+          json_app = {
+            source = {
+              type = "json";
+              url = "https://example.com/latest.json";
+              version_key = "version";
+              url_key = "downloadUrl";
+              sha256_key = "sha256";
+            };
+          };
           env_only = {
             env.FOO = "bar";
           };
@@ -66,10 +75,13 @@
         test ! -e ${upgradeOnly.activationPackage}/home-files/.config/systemd/user/appherder-sync.path
 
         ensureUnit=${withApps.activationPackage}/home-files/.config/systemd/user/appherder-ensure.service
-        grep -qxE '^ExecStart=.* ensure -- example$' "$ensureUnit"
-        grep -q '^\[sources\.example\]' ${withApps.activationPackage}/home-files/.config/appherder/config.toml
-        grep -q '^\[env\.example\]' ${withApps.activationPackage}/home-files/.config/appherder/config.toml
-        grep -q '^\[env\.env_only\]' ${withApps.activationPackage}/home-files/.config/appherder/config.toml
+        grep -qxE '^ExecStart=.* ensure -- example json_app$' "$ensureUnit"
+        configToml=${withApps.activationPackage}/home-files/.config/appherder/config.toml
+        grep -q '^\[sources\.example\]' "$configToml"
+        grep -q '^\[env\.example\]' "$configToml"
+        grep -q '^\[env\.env_only\]' "$configToml"
+        grep -q 'type = "json"' "$configToml"
+        grep -q 'https://example.com/latest.json' "$configToml"
 
         touch $out
       '';

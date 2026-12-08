@@ -102,6 +102,18 @@ type = "zsync"
 url = "https://example.com/App-latest.AppImage.zsync"
 ```
 
+### json
+
+A JSON document that names the current AppImage. Use this when the download URL changes every build and there is no stable latest URL.
+
+```toml
+[sources.appname]
+type = "json"
+url = "https://example.com/latest.json"
+```
+
+`version_key` and `url_key` are optional dot-separated field paths (`assets.linux.url` reads nested objects). They default to `version` and `downloadUrl`. `sha256_key` is optional. The version field is the label shown for the update. Freshness is the sha256 field when `sha256_key` is set, otherwise the artifact's Last-Modified and then Content-Length, same as a static URL.
+
 ## Environment variable overrides
 
 The `[env]` table sets per-app environment variable overrides. The key is the app name (the filename without `.appimage`).

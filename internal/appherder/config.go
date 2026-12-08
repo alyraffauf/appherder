@@ -18,14 +18,17 @@ type Config struct {
 }
 
 type SourceConfig struct {
-	Type    string `toml:"type"`
-	Owner   string `toml:"owner"`
-	Repo    string `toml:"repo"`
-	Host    string `toml:"host"`
-	Project string `toml:"project"`
-	Tag     string `toml:"tag"`
-	Pattern string `toml:"pattern"`
-	URL     string `toml:"url"`
+	Type       string `toml:"type"`
+	Owner      string `toml:"owner"`
+	Repo       string `toml:"repo"`
+	Host       string `toml:"host"`
+	Project    string `toml:"project"`
+	Tag        string `toml:"tag"`
+	Pattern    string `toml:"pattern"`
+	URL        string `toml:"url"`
+	VersionKey string `toml:"version_key"`
+	URLKey     string `toml:"url_key"`
+	SHA256Key  string `toml:"sha256_key"`
 }
 
 func configPath() string {

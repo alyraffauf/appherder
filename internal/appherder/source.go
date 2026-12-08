@@ -105,8 +105,15 @@ func (sc SourceConfig) ToSource() (Source, error) {
 		return zsyncURLSource{url: sc.URL}, nil
 	case "static":
 		return staticURLSource{url: sc.URL}, nil
+	case "json":
+		return jsonFeedSource{
+			url:        sc.URL,
+			versionKey: sc.VersionKey,
+			urlKey:     sc.URLKey,
+			sha256Key:  sc.SHA256Key,
+		}, nil
 	default:
-		return nil, fmt.Errorf("unknown source type %q (expected github, gitlab, zsync, or static)", sc.Type)
+		return nil, fmt.Errorf("unknown source type %q (expected github, gitlab, zsync, static, or json)", sc.Type)
 	}
 }
 
