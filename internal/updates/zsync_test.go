@@ -1,4 +1,4 @@
-package appherder
+package updates
 
 import (
 	"context"
@@ -19,7 +19,7 @@ const sampleZsync = "zsync: 0.6.2\n" +
 	"\n\x00\x01\x02\x03binary checksum block"
 
 func TestParseUpdateInfoZsync(t *testing.T) {
-	src, err := parseUpdateInfo("zsync|https://host/path/App.AppImage.zsync")
+	src, err := ParseUpdateInfo("zsync|https://host/path/App.AppImage.zsync")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -33,7 +33,7 @@ func TestParseUpdateInfoZsync(t *testing.T) {
 }
 
 func TestParseUpdateInfoRejectsMalformedZsync(t *testing.T) {
-	if _, err := parseUpdateInfo("zsync|"); err == nil {
+	if _, err := ParseUpdateInfo("zsync|"); err == nil {
 		t.Fatal("expected error for empty zsync URL")
 	}
 }

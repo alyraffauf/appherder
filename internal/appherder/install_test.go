@@ -7,12 +7,47 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync/atomic"
 	"testing"
 
+	"github.com/alyraffauf/appherder/internal/updates"
 	"github.com/alyraffauf/goxdgdesktop/desktopfile"
 )
+
+func TestInstallFromURLDownloadsAndCleansUp(t *testing.T) {
+	tmp := t.TempDir()
+	t.Setenv("TMPDIR", tmp)
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte("not an appimage"))
+	}))
+	defer srv.Close()
+
+	a, _ := newTestApp(t)
+	_, err := a.InstallFromURL(context.Background(), srv.URL+"/Foo.AppImage", nil)
+	if err == nil {
+		t.Fatal("expected error for non-AppImage content")
+	}
+
+	matches, _ := filepath.Glob(filepath.Join(tmp, "appherder-install-*.appimage"))
+	if len(matches) > 0 {
+		t.Fatalf("temp files left behind: %v", matches)
+	}
+}
+
+func TestInstallFromURLHandlesDownloadFailure(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	defer srv.Close()
+
+	a, _ := newTestApp(t)
+	if _, err := a.InstallFromURL(context.Background(), srv.URL+"/Foo.AppImage", nil); err == nil {
+		t.Fatal("expected error for 404 download")
+	}
+}
 
 func TestEnsureSkipsAlreadyPresentWithoutNetwork(t *testing.T) {
 	var hits atomic.Int32
@@ -24,10 +59,10 @@ func TestEnsureSkipsAlreadyPresentWithoutNetwork(t *testing.T) {
 
 	app, home := newTestApp(t)
 	cfg := app.config
-	cfg.Sources = map[string]SourceConfig{
+	cfg.Sources = map[string]updates.Config{
 		"foo": {Type: "static", URL: srv.URL + "/foo.AppImage"},
 	}
-	app = app.withConfig(cfg)
+	app.config = cfg
 
 	if err := os.MkdirAll(filepath.Join(home, "AppImages"), 0o755); err != nil {
 		t.Fatal(err)
@@ -36,7 +71,7 @@ func TestEnsureSkipsAlreadyPresentWithoutNetwork(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	results, err := app.Ensure(context.Background())
+	results, err := app.Ensure(context.Background(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -50,7 +85,7 @@ func TestEnsureSkipsAlreadyPresentWithoutNetwork(t *testing.T) {
 
 func TestEnsureRejectsUnconfiguredAppName(t *testing.T) {
 	app, _ := newTestApp(t)
-	if _, err := app.Ensure(context.Background(), "missing"); err == nil {
+	if _, err := app.Ensure(context.Background(), nil, "missing"); err == nil {
 		t.Fatal("expected error for app without configured source")
 	}
 }
@@ -75,15 +110,15 @@ func TestEnsureDownloadsAndInstallsMissingAppWithEnv(t *testing.T) {
 
 	app, home := newTestApp(t)
 	cfg := app.config
-	cfg.Sources = map[string]SourceConfig{
+	cfg.Sources = map[string]updates.Config{
 		"example": {Type: "static", URL: srv.URL + "/Example.AppImage"},
 	}
 	cfg.Env = map[string]map[string]string{
 		"example": {"CUSTOM_VAR": "enabled"},
 	}
-	app = app.withConfig(cfg)
+	app.config = cfg
 
-	results, err := app.Ensure(context.Background())
+	results, err := app.Ensure(context.Background(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -121,12 +156,12 @@ func TestEnsureInstallsDesktoplessAppUnderConfiguredName(t *testing.T) {
 
 	app, home := newTestApp(t)
 	cfg := app.config
-	cfg.Sources = map[string]SourceConfig{
+	cfg.Sources = map[string]updates.Config{
 		"mytool": {Type: "static", URL: srv.URL + "/mytool.AppImage"},
 	}
-	app = app.withConfig(cfg)
+	app.config = cfg
 
-	results, err := app.Ensure(context.Background(), "mytool")
+	results, err := app.Ensure(context.Background(), nil, "mytool")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -167,12 +202,12 @@ func TestEnsureRejectsNameMismatchBeforeWritingFiles(t *testing.T) {
 	}
 
 	cfg := app.config
-	cfg.Sources = map[string]SourceConfig{
+	cfg.Sources = map[string]updates.Config{
 		"wrong_name": {Type: "static", URL: srv.URL + "/Example.AppImage"},
 	}
-	app = app.withConfig(cfg)
+	app.config = cfg
 
-	results, err := app.Ensure(context.Background(), "wrong_name")
+	results, err := app.Ensure(context.Background(), nil, "wrong_name")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -192,5 +227,23 @@ func TestEnsureRejectsNameMismatchBeforeWritingFiles(t *testing.T) {
 		if _, err := os.Stat(path); !os.IsNotExist(err) {
 			t.Fatalf("mismatch should not have written %s", path)
 		}
+	}
+}
+
+func TestParallelMapPreservesInputOrder(t *testing.T) {
+	items := []int{1, 2, 3, 4, 5, 6, 7}
+	got := parallelMap(context.Background(), items, 3, func(_ context.Context, n int) int {
+		return n * n
+	})
+	want := []int{1, 4, 9, 16, 25, 36, 49}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %v, want %v", got, want)
+	}
+}
+
+func TestParallelMapEmpty(t *testing.T) {
+	got := parallelMap(context.Background(), []int{}, 4, func(_ context.Context, n int) int { return n })
+	if len(got) != 0 {
+		t.Fatalf("got %v, want empty", got)
 	}
 }

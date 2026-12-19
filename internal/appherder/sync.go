@@ -2,10 +2,13 @@ package appherder
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
+	"sync"
 
 	"github.com/alyraffauf/goxdgdesktop/desktopfile"
 )
@@ -154,4 +157,138 @@ func desktopTarget(desktop *desktopfile.File) string {
 		return execPath(exec)
 	}
 	return ""
+}
+
+// parallelMap applies fn to each item with at most limit concurrent calls,
+// returning results in input order.
+func parallelMap[T, R any](ctx context.Context, items []T, limit int, fn func(context.Context, T) R) []R {
+	if limit < 1 {
+		limit = 1
+	}
+	results := make([]R, len(items))
+	sem := make(chan struct{}, limit)
+	var wg sync.WaitGroup
+	for i, item := range items {
+		wg.Add(1)
+		sem <- struct{}{}
+		go func(i int, item T) {
+			defer wg.Done()
+			defer func() { <-sem }()
+			results[i] = fn(ctx, item)
+		}(i, item)
+	}
+	wg.Wait()
+	return results
+}
+
+// AppInfo is one managed app's display metadata, as returned by List.
+type AppInfo struct {
+	AppID     string
+	Name      string // desktop Name= field, falls back to filename
+	Icon      string // desktop Icon= field, usually appherder's installed icon path
+	Filename  string // basename of the AppImage in ~/AppImages, "" when missing
+	Path      string // full path to the AppImage in ~/AppImages, "" when missing
+	Version   string // desktop X-AppImage-Version=
+	Size      int64
+	Source    string // update source kind, "none" when no info
+	Signature string // "pinned", "signed", or "none"
+}
+
+// List returns display metadata for every app appherder manages. Offline and
+// instant; use CheckUpgrades to see what's stale.
+func (a App) List() ([]AppInfo, error) {
+	appids, err := managedApps(a.applicationsDir)
+	if err != nil {
+		return nil, err
+	}
+
+	infos := make([]AppInfo, 0, len(appids))
+	for _, appid := range appids {
+		infos = append(infos, a.gatherAppInfo(appid))
+	}
+	sort.Slice(infos, func(i, j int) bool { return infos[i].Name < infos[j].Name })
+	return infos, nil
+}
+
+func (a App) gatherAppInfo(appid string) AppInfo {
+	info := AppInfo{AppID: appid, Source: "none"}
+
+	var pinned string
+	if desktop, err := desktopfile.Read(filepath.Join(a.applicationsDir, appid+".desktop")); err == nil {
+		if name, ok := desktop.Get(desktopEntrySection, "Name"); ok && name != "" {
+			info.Name = name
+		}
+		if icon, ok := desktop.Get(desktopEntrySection, "Icon"); ok {
+			info.Icon = icon
+		}
+		if version, ok := desktop.Get(desktopEntrySection, "X-AppImage-Version"); ok {
+			info.Version = version
+		}
+		pinned, _ = desktop.Get(desktopEntrySection, desktopSigningKey)
+	}
+
+	var signed bool
+	if path, err := findAppImagePath(a.appimagesDir, appid); err == nil && path != "" {
+		info.Path = path
+		info.Filename = filepath.Base(path)
+		if stat, err := os.Stat(path); err == nil {
+			info.Size = stat.Size()
+		}
+		if src, err := a.SourceForAppImage(path); err == nil && src != nil {
+			info.Source = src.Kind()
+		}
+		signed = appImageSigned(path)
+	}
+	info.Signature = signatureStatus(pinned, signed)
+
+	if info.Name == "" {
+		if info.Filename != "" {
+			info.Name = info.Filename
+		} else {
+			info.Name = appid
+		}
+	}
+	return info
+}
+
+func (a App) Uninstall(name string, force bool) error {
+	appName := NormalizeAppName(name)
+
+	for _, path := range a.installedPaths(appName) {
+		if strings.HasSuffix(path, ".desktop") && !force {
+			managed, err := isManagedDesktop(path)
+			if err != nil {
+				return err
+			}
+			if !managed {
+				continue
+			}
+		}
+		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return fmt.Errorf("remove %s: %w", path, err)
+		}
+	}
+	for _, path := range a.installedIconPaths(appName) {
+		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return fmt.Errorf("remove %s: %w", path, err)
+		}
+	}
+
+	_ = os.RemoveAll(filepath.Join(a.appimagesDir, ".versions", appName))
+
+	return nil
+}
+
+func (a App) installedPaths(appName string) []string {
+	return []string{
+		filepath.Join(a.appimagesDir, appName+".appimage"),
+		filepath.Join(a.iconsDir, appName),
+		filepath.Join(a.applicationsDir, appName+".desktop"),
+		a.linkPath(appName),
+	}
+}
+
+func (a App) installedIconPaths(appName string) []string {
+	matches, _ := filepath.Glob(filepath.Join(a.iconsDir, appName+".*"))
+	return matches
 }

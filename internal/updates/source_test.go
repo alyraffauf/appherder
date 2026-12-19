@@ -1,4 +1,4 @@
-package appherder
+package updates
 
 import (
 	"crypto/sha1"
@@ -18,18 +18,18 @@ func TestReleaseLocalMatchesSHA1(t *testing.T) {
 	sum := sha1.Sum(content)
 
 	rel := Release{SHA1: hex.EncodeToString(sum[:])}
-	if ok, err := rel.localMatches(file); err != nil || !ok {
-		t.Fatalf("localMatches = %v, %v; want true", ok, err)
+	if ok, err := rel.LocalMatches(file); err != nil || !ok {
+		t.Fatalf("LocalMatches = %v, %v; want true", ok, err)
 	}
 
 	stale := Release{SHA1: hex.EncodeToString(make([]byte, 20))}
-	if ok, _ := stale.localMatches(file); ok {
-		t.Fatal("localMatches = true for mismatched sha1")
+	if ok, _ := stale.LocalMatches(file); ok {
+		t.Fatal("LocalMatches = true for mismatched sha1")
 	}
 }
 
 func TestParseUpdateInfoGitHubStripsZsyncSuffix(t *testing.T) {
-	src, err := parseUpdateInfo("gh-releases-zsync|myorg|myapp|latest|MyApp-*-x86_64.AppImage.zsync")
+	src, err := ParseUpdateInfo("gh-releases-zsync|myorg|myapp|latest|MyApp-*-x86_64.AppImage.zsync")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -46,13 +46,13 @@ func TestParseUpdateInfoGitHubStripsZsyncSuffix(t *testing.T) {
 }
 
 func TestParseUpdateInfoRejectsUnsupported(t *testing.T) {
-	if _, err := parseUpdateInfo("bintray-zsync|a|b|c|d"); err == nil {
+	if _, err := ParseUpdateInfo("bintray-zsync|a|b|c|d"); err == nil {
 		t.Fatal("expected error for unsupported source type")
 	}
 }
 
 func TestParseUpdateInfoRejectsMalformedGitHub(t *testing.T) {
-	if _, err := parseUpdateInfo("gh-releases-zsync|too|few"); err == nil {
+	if _, err := ParseUpdateInfo("gh-releases-zsync|too|few"); err == nil {
 		t.Fatal("expected error for malformed gh-releases info")
 	}
 }

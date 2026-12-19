@@ -1,4 +1,4 @@
-package appherder
+package updates
 
 import (
 	"context"
@@ -10,7 +10,7 @@ import (
 )
 
 func TestParseUpdateInfoGitLabStripsZsyncSuffix(t *testing.T) {
-	src, err := parseUpdateInfo("gl-releases-zsync|gitlab.com|mygroup/myapp|latest|MyApp-*-x86_64.AppImage.zsync")
+	src, err := ParseUpdateInfo("gl-releases-zsync|gitlab.com|mygroup/myapp|latest|MyApp-*-x86_64.AppImage.zsync")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -27,7 +27,7 @@ func TestParseUpdateInfoGitLabStripsZsyncSuffix(t *testing.T) {
 }
 
 func TestParseUpdateInfoRejectsMalformedGitLab(t *testing.T) {
-	if _, err := parseUpdateInfo("gl-releases-zsync|too|few"); err == nil {
+	if _, err := ParseUpdateInfo("gl-releases-zsync|too|few"); err == nil {
 		t.Fatal("expected error for malformed gl-releases info")
 	}
 }

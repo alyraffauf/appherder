@@ -56,7 +56,7 @@ func newInstallCommand(a appherder.App) *cobra.Command {
 			var err error
 			if isURL(arg) {
 				progress := newCliProgress(cmd.ErrOrStderr())
-				name, err = a.WithProgress(progress).InstallFromURL(cmd.Context(), arg)
+				name, err = a.InstallFromURL(cmd.Context(), arg, progress)
 				progress.Done()
 			} else {
 				name, err = a.Install(arg)
@@ -78,7 +78,7 @@ func newEnsureCommand(a appherder.App) *cobra.Command {
 			"~/AppImages. With no arguments, every configured source is checked.",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			progress := newCliProgress(cmd.ErrOrStderr())
-			results, err := a.WithProgress(progress).Ensure(cmd.Context(), args...)
+			results, err := a.Ensure(cmd.Context(), progress, args...)
 			progress.Done()
 			if err != nil {
 				return err
@@ -195,7 +195,7 @@ func newUpgradeCommand(a appherder.App) *cobra.Command {
 				return nil
 			}
 			progress := newCliProgress(cmd.ErrOrStderr())
-			applied := a.WithProgress(progress).ApplyUpgrades(cmd.Context(), checks)
+			applied := a.ApplyUpgrades(cmd.Context(), checks, progress)
 			progress.Done()
 			printUpgradeApplied(out, checks, applied)
 			return nil

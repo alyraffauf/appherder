@@ -1,4 +1,4 @@
-package appherder
+package updates
 
 import (
 	"context"
@@ -13,7 +13,7 @@ import (
 const lastModified = "Mon, 02 Jun 2025 12:00:00 GMT"
 
 func TestParseUpdateInfoStatic(t *testing.T) {
-	src, err := parseUpdateInfo("static|https://host/App-latest.AppImage")
+	src, err := ParseUpdateInfo("static|https://host/App-latest.AppImage")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -27,7 +27,7 @@ func TestParseUpdateInfoStatic(t *testing.T) {
 }
 
 func TestParseUpdateInfoRejectsMalformedStatic(t *testing.T) {
-	if _, err := parseUpdateInfo("static|"); err == nil {
+	if _, err := ParseUpdateInfo("static|"); err == nil {
 		t.Fatal("expected error for empty static URL")
 	}
 }
@@ -96,13 +96,13 @@ func TestReleaseLocalMatchesModTime(t *testing.T) {
 
 	// Installed after the server's copy: current.
 	chtime(server.Add(time.Hour))
-	if ok, err := (Release{ModTime: server}).localMatches(file); err != nil || !ok {
+	if ok, err := (Release{ModTime: server}).LocalMatches(file); err != nil || !ok {
 		t.Fatalf("newer install: matches = %v, %v; want true", ok, err)
 	}
 
 	// Server published something newer: stale.
 	chtime(server.Add(-time.Hour))
-	if ok, _ := (Release{ModTime: server}).localMatches(file); ok {
+	if ok, _ := (Release{ModTime: server}).LocalMatches(file); ok {
 		t.Fatal("older install: matches = true, want false")
 	}
 }

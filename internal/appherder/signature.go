@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"github.com/ProtonMail/go-crypto/openpgp"
+	"github.com/alyraffauf/appherder/internal/updates"
 	"github.com/alyraffauf/goxdgdesktop/desktopfile"
 )
 
@@ -220,4 +221,14 @@ func (a App) pinnedSigningKey(appName string) string {
 	}
 	fingerprint, _ := desktop.Get(desktopEntrySection, desktopSigningKey)
 	return fingerprint
+}
+
+// releaseChecksum returns the source's advertised hash for verifying a
+// download, or the zero value when the source provides none.
+func releaseChecksum(r updates.Release) expectedChecksum {
+	want, hasher, ok := r.Checksum()
+	if !ok {
+		return expectedChecksum{}
+	}
+	return expectedChecksum{hex: want, hasher: hasher}
 }

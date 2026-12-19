@@ -1,4 +1,4 @@
-package appherder
+package updates
 
 import (
 	"bufio"

@@ -1,4 +1,4 @@
-package appherder
+package fileops
 
 import (
 	"os"
@@ -21,7 +21,7 @@ func TestWriteIfChangedSkipsIdenticalContent(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := writeIfChanged(path, 0o644, content); err != nil {
+	if err := WriteIfChanged(path, 0o644, content); err != nil {
 		t.Fatal(err)
 	}
 
@@ -41,7 +41,7 @@ func TestWriteIfChangedWritesWhenDifferent(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := writeIfChanged(path, 0o644, []byte("new")); err != nil {
+	if err := WriteIfChanged(path, 0o644, []byte("new")); err != nil {
 		t.Fatal(err)
 	}
 
@@ -58,7 +58,7 @@ func TestWriteIfChangedCreatesWhenAbsent(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "f")
 
-	if err := writeIfChanged(path, 0o644, []byte("fresh")); err != nil {
+	if err := WriteIfChanged(path, 0o644, []byte("fresh")); err != nil {
 		t.Fatal(err)
 	}
 

@@ -641,7 +641,7 @@ func (w *mainWindow) applyUpgrades() {
 				return "", err
 			}
 		}
-		applied := w.app.ApplyUpgrades(context.Background(), checks)
+		applied := w.app.ApplyUpgrades(context.Background(), checks, nil)
 		upgraded, failed := summarizeApplied(applied)
 		w.idle(func() {
 			w.updateChecks = nil
@@ -672,7 +672,7 @@ func (w *mainWindow) updateApp(info appherder.AppInfo) {
 			w.updateActionSensitivity()
 		})
 
-		applied := w.app.ApplyUpgrades(context.Background(), []appherder.UpgradeCheck{check})
+		applied := w.app.ApplyUpgrades(context.Background(), []appherder.UpgradeCheck{check}, nil)
 		if len(applied) == 0 {
 			return info.Name + " is up to date", nil
 		}
@@ -786,7 +786,7 @@ func (w *mainWindow) install(target string) {
 		var name string
 		var err error
 		if looksLikeURL(target) {
-			name, err = w.app.InstallFromURL(context.Background(), target)
+			name, err = w.app.InstallFromURL(context.Background(), target, nil)
 		} else {
 			name, err = w.app.Install(target)
 		}

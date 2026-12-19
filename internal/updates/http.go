@@ -1,4 +1,4 @@
-package appherder
+package updates
 
 import (
 	"context"
@@ -76,9 +76,9 @@ func httpGetOK(ctx context.Context, url, desc string, customize func(*http.Reque
 	return resp, nil
 }
 
-// downloadToTemp downloads url to a temporary file and returns its path. The
+// DownloadToTemp downloads url to a temporary file and returns its path. The
 // caller must remove the file.
-func downloadToTemp(ctx context.Context, url, prefix string, progress Progress, name string) (string, error) {
+func DownloadToTemp(ctx context.Context, url, prefix string, progress Progress, name string) (string, error) {
 	tmp, err := os.CreateTemp("", prefix+"-*.appimage")
 	if err != nil {
 		return "", fmt.Errorf("create temporary file: %w", err)
@@ -110,4 +110,32 @@ func download(ctx context.Context, url string, writer io.Writer, progress Progre
 	body = newProgressReader(body, progress, name, resp.ContentLength)
 	_, err = io.Copy(writer, body)
 	return err
+}
+
+// Progress receives download progress updates. total is -1 when the server
+// reports no content length.
+type Progress interface {
+	Download(name string, received, total int64)
+}
+
+type progressReader struct {
+	reader   io.Reader
+	progress Progress
+	name     string
+	total    int64
+	received int64
+}
+
+func newProgressReader(reader io.Reader, progress Progress, name string, total int64) io.Reader {
+	if progress == nil {
+		return reader
+	}
+	return &progressReader{reader: reader, progress: progress, name: name, total: total}
+}
+
+func (pr *progressReader) Read(buf []byte) (int, error) {
+	bytesRead, err := pr.reader.Read(buf)
+	pr.received += int64(bytesRead)
+	pr.progress.Download(pr.name, pr.received, pr.total)
+	return bytesRead, err
 }

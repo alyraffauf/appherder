@@ -344,3 +344,103 @@ func TestSetEnvPreservesSynthesizedCLILauncherName(t *testing.T) {
 	}
 	assertDesktopValue(t, desktop, desktopEntrySection, "Name", "Tool-CLI")
 }
+
+func TestJSONSourceConfigTOML(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.toml")
+	body := `
+[sources.app]
+type = "json"
+url = "https://example.com/latest.json"
+version_key = "info.version"
+url_key = "assets.linux.url"
+sha256_key = "checksum.sha256"
+`
+	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := readConfigFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sc := cfg.Sources["app"]
+	if sc.Type != "json" || sc.URL != "https://example.com/latest.json" {
+		t.Fatalf("source = %+v", sc)
+	}
+	if sc.VersionKey != "info.version" || sc.URLKey != "assets.linux.url" || sc.SHA256Key != "checksum.sha256" {
+		t.Fatalf("keys = %+v", sc)
+	}
+	src, err := sc.ToSource()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if src.Kind() != "json" {
+		t.Fatalf("unexpected source %T", src)
+	}
+}
+
+func TestLaunchExecutesInstalledAppImage(t *testing.T) {
+	app, home := newTestApp(t)
+	want := "launched"
+	marker := filepath.Join(home, "launched")
+	script := "#!/bin/sh\nprintf launched > " + shellQuote(marker) + "\n"
+	if err := os.MkdirAll(filepath.Join(home, "AppImages"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(home, "AppImages", "foo.appimage"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	assertLaunchOutput(t, app, marker, want)
+}
+
+func TestLaunchAppliesPerAppEnvOverrides(t *testing.T) {
+	app, home := newTestApp(t)
+	t.Setenv("OVERRIDDEN", "parent")
+	t.Setenv("INHERITED", "from-parent")
+
+	cfg := app.config
+	cfg.Env = map[string]map[string]string{
+		"foo": {
+			"OVERRIDDEN": "from-config",
+			"ADDED":      "hello world",
+		},
+		"other": {
+			"ADDED": "wrong-app",
+		},
+	}
+	app.config = cfg
+
+	want := "from-config|hello world|from-parent"
+	marker := filepath.Join(home, "env.out")
+	script := "#!/bin/sh\nprintf '%s|%s|%s' \"$OVERRIDDEN\" \"$ADDED\" \"$INHERITED\" > " + shellQuote(marker) + "\n"
+	if err := os.MkdirAll(filepath.Join(home, "AppImages"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(home, "AppImages", "foo.appimage"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	assertLaunchOutput(t, app, marker, want)
+}
+
+func assertLaunchOutput(t *testing.T, app App, marker, want string) {
+	t.Helper()
+	cmd, err := app.startAppImage("foo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Wait(); err != nil {
+		t.Fatal(err)
+	}
+	got, err := os.ReadFile(marker)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != want {
+		t.Fatalf("launched output = %q, want %q", got, want)
+	}
+}
+
+func shellQuote(value string) string {
+	return "'" + strings.ReplaceAll(value, "'", `'\''`) + "'"
+}

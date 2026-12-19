@@ -1,9 +1,13 @@
 package appherder
 
 import (
+	"fmt"
+	"os"
 	"path/filepath"
 
 	"github.com/adrg/xdg"
+	"github.com/alyraffauf/appherder/internal/updates"
+	"github.com/pelletier/go-toml/v2"
 )
 
 // App is the core engine for managing AppImages. It holds no CLI or I/O
@@ -14,7 +18,6 @@ type App struct {
 	iconsDir        string
 	binDir          string
 	configPath      string
-	progress        Progress
 	config          Config
 }
 
@@ -24,12 +27,14 @@ type App struct {
 func NewApp() App {
 	cfgPath := configPath()
 	cfg := loadConfig(cfgPath)
-	return NewAppWithDirs(
-		cfg.AppImagesDir,
-		filepath.Join(xdg.DataHome, "applications"),
-		filepath.Join(cfg.AppImagesDir, ".icons"),
-		cfg.BinDir,
-	).withConfig(cfg).WithConfigPath(cfgPath)
+	return App{
+		appimagesDir:    cfg.AppImagesDir,
+		applicationsDir: filepath.Join(xdg.DataHome, "applications"),
+		iconsDir:        filepath.Join(cfg.AppImagesDir, ".icons"),
+		binDir:          cfg.BinDir,
+		configPath:      cfgPath,
+		config:          cfg,
+	}
 }
 
 // NewAppWithDirs returns an App that uses the given directories directly,
@@ -48,20 +53,9 @@ func NewAppWithDirs(appimagesDir, applicationsDir, iconsDir, binDir string) App 
 	}
 }
 
-func (a App) withConfig(cfg Config) App {
-	a.config = cfg
-	return a
-}
-
 // WithConfigPath returns a copy of App that reads and writes config.toml at path.
 func (a App) WithConfigPath(path string) App {
 	a.configPath = path
-	return a
-}
-
-// WithProgress returns a copy of App that reports download progress to p.
-func (a App) WithProgress(p Progress) App {
-	a.progress = p
 	return a
 }
 
@@ -74,4 +68,56 @@ func (a App) AppImagesDir() string {
 // sync and upgrade. Icons and saved versions live under AppImagesDir.
 func (a App) ServiceWritePaths() []string {
 	return []string{a.appimagesDir, a.applicationsDir, a.binDir}
+}
+
+type Config struct {
+	AppImagesDir     string                       `toml:"appimages_dir"`
+	MaxSavedVersions int                          `toml:"max_saved_versions"`
+	BinDir           string                       `toml:"bin_dir"`
+	Sources          map[string]updates.Config    `toml:"sources"`
+	Env              map[string]map[string]string `toml:"env"`
+}
+
+func configPath() string {
+	return filepath.Join(xdg.ConfigHome, "appherder", "config.toml")
+}
+
+func defaultConfig() Config {
+	home, _ := os.UserHomeDir()
+	return Config{
+		AppImagesDir:     filepath.Join(home, "AppImages"),
+		MaxSavedVersions: 3,
+		BinDir:           filepath.Join(home, ".local", "bin"),
+	}
+}
+
+func readConfigFile(path string) (Config, error) {
+	cfg := defaultConfig()
+
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return cfg, err
+	}
+
+	if err := toml.Unmarshal(data, &cfg); err != nil {
+		return defaultConfig(), fmt.Errorf("parse config %s: %w", path, err)
+	}
+
+	if cfg.MaxSavedVersions < 1 {
+		cfg.MaxSavedVersions = 1
+	}
+
+	return cfg, nil
+}
+
+func loadConfig(path string) Config {
+	cfg, err := readConfigFile(path)
+	if err != nil {
+		if !os.IsNotExist(err) {
+			fmt.Fprintf(os.Stderr, "Warning: Failed to load config file: %v\n", err)
+			fmt.Fprintf(os.Stderr, "Using default configuration\n")
+		}
+		return defaultConfig()
+	}
+	return cfg
 }

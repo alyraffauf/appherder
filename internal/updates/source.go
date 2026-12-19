@@ -1,10 +1,9 @@
-package appherder
+package updates
 
 import (
 	"context"
 	"crypto/sha1"
 	"crypto/sha256"
-	"debug/elf"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -12,11 +11,26 @@ import (
 	"io"
 	"os"
 	"path"
-	"path/filepath"
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/alyraffauf/appherder/internal/fileops"
 )
+
+type Config struct {
+	Type       string `toml:"type"`
+	Owner      string `toml:"owner"`
+	Repo       string `toml:"repo"`
+	Host       string `toml:"host"`
+	Project    string `toml:"project"`
+	Tag        string `toml:"tag"`
+	Pattern    string `toml:"pattern"`
+	URL        string `toml:"url"`
+	VersionKey string `toml:"version_key"`
+	URLKey     string `toml:"url_key"`
+	SHA256Key  string `toml:"sha256_key"`
+}
 
 // Release describes the newest available build a source knows about.
 type Release struct {
@@ -28,9 +42,9 @@ type Release struct {
 	ModTime time.Time // server Last-Modified, for checksumless sources
 }
 
-// checksum returns the strongest hash the release carries with a hasher to
+// Checksum returns the strongest hash the release carries with a hasher to
 // match; ok is false when the source provided no cryptographic hash.
-func (r Release) checksum() (want string, hasher hash.Hash, ok bool) {
+func (r Release) Checksum() (want string, hasher hash.Hash, ok bool) {
 	switch {
 	case r.SHA256 != "":
 		return r.SHA256, sha256.New(), true
@@ -40,11 +54,11 @@ func (r Release) checksum() (want string, hasher hash.Hash, ok bool) {
 	return "", nil, false
 }
 
-// localMatches reports whether file already equals this release, by the
+// LocalMatches reports whether file already equals this release, by the
 // strongest available signal: checksum, then mtime, then size.
-func (r Release) localMatches(file string) (bool, error) {
-	if want, hasher, ok := r.checksum(); ok {
-		sum, err := fileSum(file, hasher)
+func (r Release) LocalMatches(file string) (bool, error) {
+	if want, hasher, ok := r.Checksum(); ok {
+		sum, err := fileops.Sum(file, hasher)
 		if err != nil {
 			return false, err
 		}
@@ -64,16 +78,6 @@ func (r Release) localMatches(file string) (bool, error) {
 	return false, nil
 }
 
-// expectedChecksum returns the source's advertised hash for verifying a
-// download, or the zero value when the source provides none.
-func (r Release) expectedChecksum() expectedChecksum {
-	want, hasher, ok := r.checksum()
-	if !ok {
-		return expectedChecksum{}
-	}
-	return expectedChecksum{hex: want, hasher: hasher}
-}
-
 // Source resolves the latest available build of an installed app.
 type Source interface {
 	Latest(ctx context.Context) (Release, error)
@@ -81,7 +85,7 @@ type Source interface {
 }
 
 // ToSource constructs a Source from a config entry.
-func (sc SourceConfig) ToSource() (Source, error) {
+func (sc Config) ToSource() (Source, error) {
 	switch sc.Type {
 	case "github":
 		return githubReleaseSource{
@@ -117,49 +121,9 @@ func (sc SourceConfig) ToSource() (Source, error) {
 	}
 }
 
-// ReadUpdateInfo returns the AppImage's embedded update-information string from
-// its .upd_info ELF section, or "" when absent or empty.
-func ReadUpdateInfo(path string) (string, error) {
-	file, err := elf.Open(path)
-	if err != nil {
-		return "", fmt.Errorf("open AppImage %s: %w", path, err)
-	}
-	defer file.Close()
-
-	data, _, _, err := sectionData(file, ".upd_info")
-	if err != nil {
-		return "", err
-	}
-	return string(data), nil
-}
-
-// SourceForAppImage resolves an update source for the given AppImage, checking
-// config.toml's [sources] table first, then falling back to the embedded
-// .upd_info ELF section. Returns (nil, nil) when no source is configured.
-func (a App) SourceForAppImage(file string) (Source, error) {
-	name := strings.TrimSuffix(filepath.Base(file), filepath.Ext(file))
-	if sc, ok := a.config.Sources[name]; ok {
-		return sc.ToSource()
-	}
-	return sourceFromELF(file)
-}
-
-// sourceFromELF reads the AppImage's embedded .upd_info ELF section and
-// returns a source, or (nil, nil) when the AppImage carries none.
-func sourceFromELF(file string) (Source, error) {
-	info, err := ReadUpdateInfo(file)
-	if err != nil {
-		return nil, err
-	}
-	if info == "" {
-		return nil, nil
-	}
-	return parseUpdateInfo(info)
-}
-
-// parseUpdateInfo turns an AppImage update-info string ("type|arg|arg|...")
+// ParseUpdateInfo turns an AppImage update-info string ("type|arg|arg|...")
 // into a concrete source.
-func parseUpdateInfo(info string) (Source, error) {
+func ParseUpdateInfo(info string) (Source, error) {
 	fields := strings.Split(info, "|")
 	switch fields[0] {
 	case "gh-releases-zsync", "gh-releases-direct":

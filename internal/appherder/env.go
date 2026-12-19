@@ -6,10 +6,13 @@ import (
 	"fmt"
 	"maps"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 
+	"github.com/alyraffauf/appherder/internal/fileops"
 	"github.com/alyraffauf/goxdgdesktop/desktopfile"
 	"github.com/pelletier/go-toml/v2"
 )
@@ -192,7 +195,7 @@ func (a App) updateConfigEnv(appName string, mutate func(map[string]string) map[
 	if err != nil {
 		return fmt.Errorf("encode config %s: %w", targetPath, err)
 	}
-	if err := writeIfChanged(targetPath, perm, encoded); err != nil {
+	if err := fileops.WriteIfChanged(targetPath, perm, encoded); err != nil {
 		return fmt.Errorf("write config %s: %w", targetPath, err)
 	}
 	return nil
@@ -337,4 +340,39 @@ func readEmbeddedDesktop(ctx context.Context, appimagePath string) (desktop *des
 
 	desktop, _, err = findDesktopFile(fsys)
 	return desktop, err
+}
+
+// Launch starts the installed AppImage for appid and returns immediately.
+func (a App) Launch(appid string) error {
+	cmd, err := a.startAppImage(appid)
+	if err != nil {
+		return err
+	}
+	return cmd.Process.Release()
+}
+
+func (a App) startAppImage(appid string) (*exec.Cmd, error) {
+	appName := NormalizeAppName(appid)
+	path, err := findAppImagePath(a.appimagesDir, appName)
+	if err != nil {
+		return nil, err
+	}
+	if path == "" {
+		return nil, fmt.Errorf("appimage %s is not installed", appName)
+	}
+	overrides, err := a.Env(appName)
+	if err != nil {
+		return nil, err
+	}
+	cmd := exec.Command(path)
+	if overrides = validEnvOverrides(overrides); len(overrides) > 0 {
+		cmd.Env = cmd.Environ()
+		for _, k := range slices.Sorted(maps.Keys(overrides)) {
+			cmd.Env = append(cmd.Env, k+"="+overrides[k])
+		}
+	}
+	if err := cmd.Start(); err != nil {
+		return nil, fmt.Errorf("launch %s: %w", appName, err)
+	}
+	return cmd, nil
 }

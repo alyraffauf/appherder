@@ -2,11 +2,16 @@ package appherder
 
 import (
 	"context"
+	"debug/elf"
+	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
+	"github.com/alyraffauf/appherder/internal/updates"
 	"github.com/alyraffauf/goxdgdesktop/desktopfile"
 )
 
@@ -136,8 +141,8 @@ func (a App) install(ctx context.Context, appimage string, opts installOptions) 
 }
 
 // InstallFromURL downloads an AppImage from url and installs it.
-func (a App) InstallFromURL(ctx context.Context, url string) (string, error) {
-	tmpName, err := downloadToTemp(ctx, url, "appherder-install", a.progress, url)
+func (a App) InstallFromURL(ctx context.Context, url string, progress updates.Progress) (string, error) {
+	tmpName, err := updates.DownloadToTemp(ctx, url, "appherder-install", progress, url)
 	if err != nil {
 		return "", err
 	}
@@ -145,16 +150,15 @@ func (a App) InstallFromURL(ctx context.Context, url string) (string, error) {
 	return a.install(ctx, tmpName, installOptions{})
 }
 
-func (a App) installRelease(ctx context.Context, rel Release, prefix, label, expectedName string) error {
-	tmpName, err := downloadToTemp(ctx, rel.URL, prefix, a.progress, label)
+func (a App) applyUpgrade(ctx context.Context, check UpgradeCheck, progress updates.Progress) error {
+	tmpName, err := updates.DownloadToTemp(ctx, check.Release.URL, "appherder-upgrade", progress, check.Name)
 	if err != nil {
 		return err
 	}
 	defer os.Remove(tmpName)
 
 	_, err = a.install(ctx, tmpName, installOptions{
-		want:         rel.expectedChecksum(),
-		expectedName: expectedName,
+		want: releaseChecksum(check.Release),
 	})
 	return err
 }
@@ -209,4 +213,256 @@ func NormalizeAppName(name string) string {
 		name = strings.TrimSuffix(name, ext)
 	}
 	return name
+}
+
+// EnsureResult is one configured app's outcome from Ensure.
+type EnsureResult struct {
+	Name    string
+	Skipped bool // true when the AppImage is already present
+	Err     error
+}
+
+// Ensure installs apps configured in [sources] whose AppImage is missing from
+// AppImagesDir. When names is empty, every configured source is checked in
+// sorted order. Already-present AppImages are skipped without network requests.
+func (a App) Ensure(ctx context.Context, progress updates.Progress, names ...string) ([]EnsureResult, error) {
+	sources, err := a.configuredSources()
+	if err != nil {
+		return nil, err
+	}
+	targets, err := resolveEnsureTargets(sources, names)
+	if err != nil {
+		return nil, err
+	}
+
+	results := make([]EnsureResult, 0, len(targets))
+	for _, name := range targets {
+		results = append(results, a.ensureOne(ctx, name, sources[name], progress))
+	}
+	return results, nil
+}
+
+func (a App) configuredSources() (map[string]updates.Config, error) {
+	if a.configPath == "" {
+		return a.config.Sources, nil
+	}
+	cfg, err := readConfigFile(a.configPath)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	return cfg.Sources, nil
+}
+
+func resolveEnsureTargets(sources map[string]updates.Config, names []string) ([]string, error) {
+	if len(names) == 0 {
+		return slices.Sorted(maps.Keys(sources)), nil
+	}
+
+	seen := make(map[string]bool, len(names))
+	targets := make([]string, 0, len(names))
+	for _, raw := range names {
+		trimmed := strings.TrimSpace(raw)
+		name := trimmed
+		if _, ok := sources[name]; !ok {
+			var err error
+			name, err = normalizeRequiredAppName(raw)
+			if err != nil {
+				return nil, err
+			}
+			if _, ok := sources[name]; !ok {
+				return nil, fmt.Errorf("no source configured for %q", name)
+			}
+		}
+		if !seen[name] {
+			seen[name] = true
+			targets = append(targets, name)
+		}
+	}
+	return targets, nil
+}
+
+func (a App) ensureOne(ctx context.Context, name string, sc updates.Config, progress updates.Progress) EnsureResult {
+	present, err := appImagePresent(a.appimagesDir, name)
+	if err != nil {
+		return EnsureResult{Name: name, Err: err}
+	}
+	if present {
+		return EnsureResult{Name: name, Skipped: true}
+	}
+
+	src, err := sc.ToSource()
+	if err != nil {
+		return EnsureResult{Name: name, Err: err}
+	}
+	rel, err := src.Latest(ctx)
+	if err != nil {
+		return EnsureResult{Name: name, Err: err}
+	}
+
+	tmpName, err := updates.DownloadToTemp(ctx, rel.URL, "appherder-ensure", progress, name)
+	if err != nil {
+		return EnsureResult{Name: name, Err: err}
+	}
+	defer os.Remove(tmpName)
+
+	if err := os.MkdirAll(a.appimagesDir, 0o755); err != nil {
+		return EnsureResult{Name: name, Err: fmt.Errorf("create AppImages directory %s: %w", a.appimagesDir, err)}
+	}
+	unlock, err := lockFile(filepath.Join(a.appimagesDir, ".appherder.lock"))
+	if err != nil {
+		return EnsureResult{Name: name, Err: err}
+	}
+	defer unlock()
+
+	// Recheck after download so we never overwrite an app installed concurrently.
+	present, err = appImagePresent(a.appimagesDir, name)
+	if err != nil {
+		return EnsureResult{Name: name, Err: err}
+	}
+	if present {
+		return EnsureResult{Name: name, Skipped: true}
+	}
+
+	if _, err := a.install(ctx, tmpName, installOptions{
+		want:         releaseChecksum(rel),
+		expectedName: name,
+	}); err != nil {
+		return EnsureResult{Name: name, Err: err}
+	}
+	return EnsureResult{Name: name}
+}
+
+func nameMismatchError(configured, installed string) error {
+	return fmt.Errorf(
+		"AppImage resolved to name %q instead of %q; rename [sources.%s] to [sources.%s] so updates and env overrides match",
+		installed, configured, configured, installed,
+	)
+}
+
+// checkConcurrency caps concurrent update checks: enough to overlap network
+// latency without hammering the API.
+const checkConcurrency = 8
+
+// UpgradeCheck is the per-app outcome of checking for an update.
+type UpgradeCheck struct {
+	Name      string
+	Release   updates.Release
+	Available bool  // a newer build is available
+	NoSource  bool  // no embedded update info; skip silently
+	Err       error // the check itself failed
+}
+
+// UpgradeApplied is the per-app outcome of downloading and installing an update.
+type UpgradeApplied struct {
+	Name    string
+	Version string
+	Err     error
+}
+
+// CheckUpgrades checks appherder-managed AppImages for available updates.
+// Only apps whose desktop file carries the X-AppHerder=true marker are
+// included. Results come back in sorted filename order. Apps with no update
+// info or already current are included with NoSource/Available=false so the
+// caller can decide what to show.
+func (a App) CheckUpgrades(ctx context.Context) ([]UpgradeCheck, error) {
+	files, err := listAppImages(a.appimagesDir)
+	if err != nil {
+		return nil, err
+	}
+
+	var managed []string
+	for _, file := range files {
+		name := strings.TrimSuffix(filepath.Base(file), filepath.Ext(file))
+		desktop := filepath.Join(a.applicationsDir, name+".desktop")
+		if owned, _ := isManagedDesktop(desktop); owned {
+			managed = append(managed, file)
+		}
+	}
+
+	return parallelMap(ctx, managed, checkConcurrency, a.checkOne), nil
+}
+
+// ApplyUpgrades downloads and installs updates for the given checks, processing
+// only those with Available=true. Apply is sequential (bandwidth-bound); per-app
+// errors are included in the result rather than aborting the run.
+func (a App) ApplyUpgrades(ctx context.Context, checks []UpgradeCheck, progress updates.Progress) []UpgradeApplied {
+	var applied []UpgradeApplied
+	for _, check := range checks {
+		if check.Err != nil || check.NoSource || !check.Available {
+			continue
+		}
+		err := a.applyUpgrade(ctx, check, progress)
+		applied = append(applied, UpgradeApplied{
+			Name:    check.Name,
+			Version: check.Release.Version,
+			Err:     err,
+		})
+	}
+	return applied
+}
+
+func (a App) checkOne(ctx context.Context, file string) UpgradeCheck {
+	name := strings.TrimSuffix(filepath.Base(file), filepath.Ext(file))
+
+	src, err := a.SourceForAppImage(file)
+	if err != nil {
+		return UpgradeCheck{Name: name, Err: err}
+	}
+	if src == nil {
+		return UpgradeCheck{Name: name, NoSource: true}
+	}
+
+	rel, err := src.Latest(ctx)
+	if err != nil {
+		return UpgradeCheck{Name: name, Err: err}
+	}
+
+	current, err := rel.LocalMatches(file)
+	if err != nil {
+		return UpgradeCheck{Name: name, Err: err}
+	}
+	return UpgradeCheck{Name: name, Release: rel, Available: !current}
+}
+
+// ReadUpdateInfo returns the AppImage's embedded update-information string from
+// its .upd_info ELF section, or "" when absent or empty.
+func ReadUpdateInfo(path string) (string, error) {
+	file, err := elf.Open(path)
+	if err != nil {
+		return "", fmt.Errorf("open AppImage %s: %w", path, err)
+	}
+	defer file.Close()
+
+	data, _, _, err := sectionData(file, ".upd_info")
+	if err != nil {
+		return "", err
+	}
+	return string(data), nil
+}
+
+// SourceForAppImage resolves an update source for the given AppImage, checking
+// config.toml's [sources] table first, then falling back to the embedded
+// .upd_info ELF section. Returns (nil, nil) when no source is configured.
+func (a App) SourceForAppImage(file string) (updates.Source, error) {
+	name := strings.TrimSuffix(filepath.Base(file), filepath.Ext(file))
+	if sc, ok := a.config.Sources[name]; ok {
+		return sc.ToSource()
+	}
+	return sourceFromELF(file)
+}
+
+// sourceFromELF reads the AppImage's embedded .upd_info ELF section and
+// returns a source, or (nil, nil) when the AppImage carries none.
+func sourceFromELF(file string) (updates.Source, error) {
+	info, err := ReadUpdateInfo(file)
+	if err != nil {
+		return nil, err
+	}
+	if info == "" {
+		return nil, nil
+	}
+	return updates.ParseUpdateInfo(info)
 }
