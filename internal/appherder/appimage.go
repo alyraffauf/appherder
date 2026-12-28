@@ -2,6 +2,7 @@ package appherder
 
 import (
 	"context"
+	"debug/elf"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -15,6 +16,7 @@ import (
 	"time"
 
 	"github.com/CalebQ42/squashfs"
+	"github.com/alyraffauf/appherder/internal/updates"
 )
 
 // openAppImage exposes a type-2 AppImage's filesystem as an fs.FS. Supports
@@ -250,4 +252,134 @@ func isDwarFS(file readerAt, offset int64) bool {
 	magic := make([]byte, 6)
 	_, err := file.ReadAt(magic, offset)
 	return err == nil && string(magic) == "DWARFS"
+}
+
+// Discovery contains the review candidates for one local AppImage.
+type Discovery struct {
+	File       string
+	Source     string
+	Candidates []updates.GitHubCandidate
+	Err        error
+}
+
+// Discover scans a file or a directory's immediate AppImages without adopting them.
+func (a App) Discover(ctx context.Context, input string) ([]Discovery, error) {
+	defaultPath := input == ""
+	if defaultPath {
+		input = a.AppImagesDir()
+	}
+	paths, err := discoveryPaths(input)
+	if defaultPath && os.IsNotExist(err) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var results []Discovery
+	for _, file := range paths {
+		if ctx.Err() != nil {
+			return results, ctx.Err()
+		}
+		results = append(results, a.discoverOne(ctx, file))
+	}
+	return results, nil
+}
+
+func discoveryPaths(input string) ([]string, error) {
+	info, err := os.Stat(input)
+	if err != nil {
+		return nil, err
+	}
+	if info.IsDir() {
+		return listAppImages(input)
+	}
+	if !strings.EqualFold(filepath.Ext(input), ".appimage") {
+		return nil, fmt.Errorf("expected an AppImage or directory: %q", input)
+	}
+	return []string{input}, nil
+}
+
+func (a App) discoverOne(ctx context.Context, path string) Discovery {
+	result := Discovery{File: path}
+	arch, err := appImageArchitecture(path)
+	if err != nil {
+		result.Err = err
+		return result
+	}
+	source, err := a.SourceForAppImage(path)
+	if err != nil {
+		result.Err = err
+		return result
+	}
+	if source != nil {
+		result.Source = source.Kind()
+		return result
+	}
+
+	family := updates.AppImageFamily(filepath.Base(path))
+	if family != "" {
+		result.Candidates, result.Err = updates.DiscoverGitHub(ctx, family, arch)
+	}
+	if len(result.Candidates) == 0 && result.Err == nil {
+		// A renamed image may still carry its publisher's application name.
+		if desktop, _ := readEmbeddedDesktop(ctx, path); desktop != nil {
+			name, _ := desktop.Get(desktopEntrySection, "Name")
+			if hint := updates.AppImageFamily(name); hint != "" && hint != family {
+				result.Candidates, result.Err = updates.DiscoverGitHub(ctx, hint, arch)
+			}
+		}
+	}
+	return result
+}
+
+func appImageArchitecture(path string) (string, error) {
+	info, err := os.Stat(path)
+	if err != nil {
+		return "", err
+	}
+	if !info.Mode().IsRegular() {
+		return "", fmt.Errorf("expected a regular AppImage file")
+	}
+	file, err := os.Open(path)
+	if err != nil {
+		return "", err
+	}
+	defer file.Close()
+
+	var magic [3]byte
+	if _, err := file.ReadAt(magic[:], 8); err != nil || magic[0] != 'A' || magic[1] != 'I' || (magic[2] != 1 && magic[2] != 2) {
+		return "", fmt.Errorf("invalid AppImage signature")
+	}
+	image, err := elf.NewFile(file)
+	if err != nil {
+		return "", err
+	}
+	// Use the installed image's architecture, including when running under emulation.
+	switch image.Machine {
+	case elf.EM_X86_64:
+		return "x86_64", nil
+	case elf.EM_386:
+		return "i386", nil
+	case elf.EM_AARCH64:
+		return "aarch64", nil
+	case elf.EM_ARM:
+		return "armv7", nil
+	case elf.EM_RISCV:
+		if image.Class == elf.ELFCLASS64 {
+			return "riscv64", nil
+		}
+	case elf.EM_LOONGARCH:
+		if image.Class == elf.ELFCLASS64 {
+			return "loongarch64", nil
+		}
+	case elf.EM_PPC64:
+		if image.Data == elf.ELFDATA2LSB {
+			return "ppc64le", nil
+		}
+	case elf.EM_S390:
+		if image.Class == elf.ELFCLASS64 {
+			return "s390x", nil
+		}
+	}
+	return "", fmt.Errorf("unsupported AppImage architecture %s (%s)", image.Machine, image.Class)
 }

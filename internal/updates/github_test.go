@@ -69,3 +69,29 @@ func TestGitHubReleaseSourceErrorsOnNotFound(t *testing.T) {
 		t.Fatal("expected error on 404")
 	}
 }
+
+func TestDiscoveryPreservesVariantsAndArchitecture(t *testing.T) {
+	const repo = "example/App"
+	for _, tc := range []struct {
+		name  string
+		local string
+		want  bool
+	}{
+		{"App-linux-amd64-v2.1.0.AppImage", "App-1.4.0-x86_64.AppImage", true},
+		{"App-linux-arm64-v2.1.0.AppImage", "App-1.4.0-x86_64.AppImage", false},
+		{"App-linux-amd64-v2.1.0.AppImage.zsync", "App.AppImage", false},
+		{"AnotherApp-amd64.AppImage", "App.AppImage", false},
+		{"App_ubuntu22.04-v2.1.0-20261208150728.AppImage", "App.AppImage", true},
+		{"App_ubuntu24.04-v2.1.0.AppImage", "App_ubuntu22.04-v1.1.0.AppImage", false},
+		{"App_ubuntu22.04-v2.1.0.AppImage", "App_ubuntu22.04-v1.1.0.AppImage", true},
+		{"App-amd64.AppImage", "App-nightly-amd64.AppImage", false},
+	} {
+		t.Run(tc.local+"/"+tc.name, func(t *testing.T) {
+			asset := ghAsset{Name: tc.name, URL: "https://github.com/" + repo + "/releases/download/v2/" + tc.name}
+			_, got := matchingCandidate(repo, "v2", asset, AppImageFamily(tc.local), "x86_64")
+			if got != tc.want {
+				t.Fatalf("matchingCandidate(%q, %q) = %v, want %v", tc.local, tc.name, got, tc.want)
+			}
+		})
+	}
+}

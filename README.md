@@ -176,6 +176,21 @@ AppHerder keeps the last few versions of each app and saves the current one when
 
 Coming from another AppImage tool? `appherder migrate` adopts the apps in `~/AppImages` and manages them for you.
 
+### Discover upstream releases
+
+```sh
+appherder discover                                          # configured AppImage directory
+appherder discover --review ~/Applications                  # review ambiguous matches
+appherder discover ~/Downloads/Foo.AppImage                  # inspect one file
+appherder discover --review --laya-model laya:en ~/Applications
+```
+
+Discovery skips AppImages that already have an update source. For the rest, it searches GitHub by application name and checks the latest stable release of up to five repositories per search. It lists exact AppImage assets and filters out architectures that conflict with the local file. Assets with no architecture in their names are flagged for review.
+
+Review selections last for the current run. Discovery fetches release metadata and leaves files, configuration, and launchers untouched. App names used as search terms are sent to GitHub. Set `GH_TOKEN` or `GITHUB_TOKEN` to raise GitHub's rate limit.
+
+The optional `--laya-model` flag sends the filename and candidate names to [Ollaya](https://ollaya.dev/) on `127.0.0.1:11435`. Start Ollaya and pull `laya:en` separately to use it. The first request may take longer while the model loads. The scanner shows a suggestion only at a model-reported probability of 0.80 or higher. Each candidate remains available for manual review.
+
 ## Verified updates
 
 Some AppImages are signed by their publisher. The first time AppHerder installs a signed app, it pins that signing key. From then on, every update must be signed by the same key: an unsigned, tampered, or differently-signed build is refused. Changing the trusted key is deliberate, so swapping publishers means uninstalling and reinstalling. Apps that aren't signed keep working as before; the pin only takes effect once a real signature has been seen.
