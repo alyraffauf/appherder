@@ -1,9 +1,12 @@
 package appherder
 
 import (
+	"bytes"
+	"context"
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/adrg/xdg"
 	"github.com/alyraffauf/appherder/internal/updates"
@@ -120,4 +123,93 @@ func loadConfig(path string) Config {
 		return defaultConfig()
 	}
 	return cfg
+}
+
+// SaveDiscoveredSource records a confirmed candidate for a managed AppImage.
+func (a App) SaveDiscoveredSource(ctx context.Context, file string, candidate updates.GitHubCandidate) error {
+	name := strings.TrimSuffix(filepath.Base(file), filepath.Ext(file))
+	managed, err := a.managesAppImage(file, name)
+	if err != nil {
+		return err
+	}
+	if !managed {
+		return fmt.Errorf("AppImage %q must be managed by AppHerder before saving a source", file)
+	}
+	if info, err := ReadUpdateInfo(file); err != nil {
+		return err
+	} else if info != "" {
+		return fmt.Errorf("AppImage %q already has embedded update information", file)
+	}
+	config, err := candidate.SourceConfig()
+	if err != nil {
+		return err
+	}
+	source, err := config.ToSource()
+	if err != nil {
+		return err
+	}
+	latest, err := source.Latest(ctx)
+	if err != nil {
+		return err
+	}
+	if latest.Version != candidate.Tag || latest.URL != candidate.URL {
+		return fmt.Errorf("GitHub release changed during review; run discovery again")
+	}
+
+	return a.editConfig(func(data []byte) ([]byte, error) {
+		return appendSource(data, name, config)
+	})
+}
+
+// Append a regular TOML table without rewriting the user's existing comments.
+func appendSource(data []byte, name string, config updates.Config) ([]byte, error) {
+	var existing struct {
+		Sources map[string]updates.Config
+	}
+	if err := toml.Unmarshal(data, &existing); err != nil {
+		return nil, fmt.Errorf("parse existing config: %w", err)
+	}
+	if _, exists := existing.Sources[name]; exists {
+		return nil, fmt.Errorf("update source for %q already exists", name)
+	}
+	entry := map[string]string{
+		"type": config.Type, "owner": config.Owner, "repo": config.Repo, "tag": config.Tag,
+		"pattern": config.Pattern, "asset_family": config.AssetFamily,
+	}
+	addition, err := toml.Marshal(map[string]any{"sources": map[string]any{name: entry}})
+	if err != nil {
+		return nil, err
+	}
+	addition = bytes.TrimPrefix(addition, []byte("[sources]\n"))
+	merged := bytes.Join([][]byte{bytes.TrimRight(data, "\r\n"), addition}, []byte("\n\n"))
+	if toml.Unmarshal(merged, &existing) == nil {
+		return merged, nil
+	}
+
+	// An inline sources table cannot be extended with a table declaration.
+	var doc map[string]any
+	if err := toml.Unmarshal(data, &doc); err != nil {
+		return nil, err
+	}
+	sources, ok := doc["sources"].(map[string]any)
+	if !ok {
+		return nil, fmt.Errorf("could not extend the config's sources table")
+	}
+	sources[name] = entry
+	return toml.Marshal(doc)
+}
+
+func (a App) managesAppImage(file, name string) (bool, error) {
+	dir, err := os.Stat(a.appimagesDir)
+	if os.IsNotExist(err) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	parent, err := os.Stat(filepath.Dir(file))
+	if err != nil || !os.SameFile(dir, parent) {
+		return false, err
+	}
+	return isManagedDesktop(filepath.Join(a.applicationsDir, name+".desktop"))
 }

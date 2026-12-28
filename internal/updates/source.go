@@ -19,17 +19,18 @@ import (
 )
 
 type Config struct {
-	Type       string `toml:"type"`
-	Owner      string `toml:"owner"`
-	Repo       string `toml:"repo"`
-	Host       string `toml:"host"`
-	Project    string `toml:"project"`
-	Tag        string `toml:"tag"`
-	Pattern    string `toml:"pattern"`
-	URL        string `toml:"url"`
-	VersionKey string `toml:"version_key"`
-	URLKey     string `toml:"url_key"`
-	SHA256Key  string `toml:"sha256_key"`
+	Type        string `toml:"type"`
+	Owner       string `toml:"owner"`
+	Repo        string `toml:"repo"`
+	Host        string `toml:"host"`
+	Project     string `toml:"project"`
+	Tag         string `toml:"tag"`
+	Pattern     string `toml:"pattern"`
+	AssetFamily string `toml:"asset_family,omitempty"`
+	URL         string `toml:"url"`
+	VersionKey  string `toml:"version_key"`
+	URLKey      string `toml:"url_key"`
+	SHA256Key   string `toml:"sha256_key"`
 }
 
 // Release describes the newest available build a source knows about.
@@ -89,10 +90,11 @@ func (sc Config) ToSource() (Source, error) {
 	switch sc.Type {
 	case "github":
 		return githubReleaseSource{
-			owner:   sc.Owner,
-			repo:    sc.Repo,
-			tag:     sc.Tag,
-			pattern: sc.Pattern,
+			owner:       sc.Owner,
+			repo:        sc.Repo,
+			tag:         sc.Tag,
+			pattern:     sc.Pattern,
+			assetFamily: sc.AssetFamily,
 		}, nil
 	case "gitlab":
 		host := sc.Host

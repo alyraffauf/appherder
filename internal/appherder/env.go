@@ -144,6 +144,31 @@ func (a App) mutateAppEnv(ctx context.Context, name string, mutate func(map[stri
 }
 
 func (a App) updateConfigEnv(appName string, mutate func(map[string]string) map[string]string) error {
+	return a.editConfig(func(data []byte) ([]byte, error) {
+		doc := make(map[string]any)
+		if err := toml.Unmarshal(data, &doc); err != nil {
+			return nil, fmt.Errorf("parse config %s: %w", a.configPath, err)
+		}
+		env, err := decodeConfigEnv(data, a.configPath)
+		if err != nil {
+			return nil, err
+		}
+		updated := mutate(env[appName])
+		if len(updated) == 0 {
+			delete(env, appName)
+		} else {
+			env[appName] = updated
+		}
+		if len(env) == 0 {
+			delete(doc, "env")
+		} else {
+			doc["env"] = env
+		}
+		return toml.Marshal(doc)
+	})
+}
+
+func (a App) editConfig(edit func([]byte) ([]byte, error)) error {
 	if a.configPath == "" {
 		return errors.New("config file path is not set")
 	}
@@ -162,38 +187,13 @@ func (a App) updateConfigEnv(appName string, mutate func(map[string]string) map[
 	}
 	defer unlock()
 
-	doc := make(map[string]any)
-	env := make(map[string]map[string]string)
 	data, err := os.ReadFile(targetPath)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("read config %s: %w", targetPath, err)
+	}
+	encoded, err := edit(data)
 	if err != nil {
-		if !errors.Is(err, os.ErrNotExist) {
-			return fmt.Errorf("read config %s: %w", targetPath, err)
-		}
-	} else if len(strings.TrimSpace(string(data))) > 0 {
-		if err := toml.Unmarshal(data, &doc); err != nil {
-			return fmt.Errorf("parse config %s: %w", targetPath, err)
-		}
-		env, err = decodeConfigEnv(data, targetPath)
-		if err != nil {
-			return err
-		}
-	}
-
-	updated := mutate(env[appName])
-	if len(updated) == 0 {
-		delete(env, appName)
-	} else {
-		env[appName] = updated
-	}
-	if len(env) == 0 {
-		delete(doc, "env")
-	} else {
-		doc["env"] = env
-	}
-
-	encoded, err := toml.Marshal(doc)
-	if err != nil {
-		return fmt.Errorf("encode config %s: %w", targetPath, err)
+		return err
 	}
 	if err := fileops.WriteIfChanged(targetPath, perm, encoded); err != nil {
 		return fmt.Errorf("write config %s: %w", targetPath, err)

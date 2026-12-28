@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"path"
 	"regexp"
 	"strings"
 )
@@ -14,6 +15,7 @@ const githubAPI = "https://api.github.com"
 
 type githubReleaseSource struct {
 	owner, repo, tag, pattern string
+	assetFamily               string
 	api                       string // base API URL; "" means api.github.com (overridable for tests)
 }
 
@@ -36,7 +38,7 @@ func (s githubReleaseSource) Latest(ctx context.Context) (Release, error) {
 	if err != nil {
 		return Release{}, err
 	}
-	asset, err := matchByName(rel.Assets, s.pattern, func(a ghAsset) string { return a.Name }, "GitHub")
+	asset, err := s.selectAsset(rel.Assets)
 	if err != nil {
 		return Release{}, err
 	}
@@ -46,6 +48,31 @@ func (s githubReleaseSource) Latest(ctx context.Context) (Release, error) {
 		SHA256:  strings.TrimPrefix(asset.Digest, "sha256:"),
 		Size:    asset.Size,
 	}, nil
+}
+
+func (s githubReleaseSource) selectAsset(assets []ghAsset) (ghAsset, error) {
+	if s.assetFamily == "" {
+		return matchByName(assets, s.pattern, func(a ghAsset) string { return a.Name }, "GitHub")
+	}
+	var selected ghAsset
+	for _, asset := range assets {
+		matches, err := path.Match(s.pattern, asset.Name)
+		if err != nil {
+			return ghAsset{}, err
+		}
+		if !matches || !strings.HasSuffix(strings.ToLower(asset.Name), ".appimage") ||
+			AppImageFamily(asset.Name) != s.assetFamily {
+			continue
+		}
+		if selected.Name != "" {
+			return ghAsset{}, fmt.Errorf("multiple GitHub release assets match reviewed pattern %q", s.pattern)
+		}
+		selected = asset
+	}
+	if selected.Name == "" {
+		return ghAsset{}, fmt.Errorf("no GitHub release asset matches reviewed pattern %q", s.pattern)
+	}
+	return selected, nil
 }
 
 func (s githubReleaseSource) release(ctx context.Context) (ghRelease, error) {
@@ -103,21 +130,50 @@ type repositorySearch struct {
 }
 
 var (
-	repoPart      = regexp.MustCompile(`^[a-zA-Z0-9_.-]+$`)
-	versionInName = regexp.MustCompile(`(^|[-_. ])v?[0-9]+(?:\.[0-9]+)+(?:[-+][0-9]{8,})?($|[-_+ ])`)
-	buildNumber   = regexp.MustCompile(`(^|[-_ ])(?:[0-9]{8,}|appimage|linux)($|[-_ ])`)
-	nameParts     = regexp.MustCompile(`[a-z0-9]+`)
-	assetArch     = regexp.MustCompile(`(^|[-_. ])(x86[_-]64|amd64|x64|aarch64|arm64|armv7l?|armhf|i[3-6]86|x86|riscv64|loongarch64|ppc64le|s390x)($|[-_. ])`)
+	repoPart         = regexp.MustCompile(`^[a-zA-Z0-9_.-]+$`)
+	versionInName    = regexp.MustCompile(`(^|[-_. ])v?[0-9]+(?:\.[0-9]+)+(?:[-+][0-9]{8,})?($|[-_+ ])`)
+	buildNumber      = regexp.MustCompile(`(^|[-_ ])(?:[0-9]{8,}|appimage|linux)($|[-_ ])`)
+	nameParts        = regexp.MustCompile(`[a-z0-9]+`)
+	assetArch        = regexp.MustCompile(`(^|[-_. ])(x86[_-]64|amd64|x64|aarch64|arm64|armv7l?|armhf|i[3-6]86|x86|riscv64|loongarch64|ppc64le|s390x)($|[-_. ])`)
+	ubuntuAlias      = regexp.MustCompile(`(^|[-_. ])ubu(20|22|24|26)($|[-_. ])`)
+	ubuntuVariant    = regexp.MustCompile(` ubuntu(?:20|22|24|26) 04$`)
+	portableRevision = regexp.MustCompile(`(\d+\.\d+)-\d+([-_]anylinux\b)`)
+	assetVersion     = regexp.MustCompile(`(?i)(^|[-_ ])(v?\d+(?:\.\d+)+(?:[-+]\d+)?)([-_+ ]|$)`)
+	globLiteral      = strings.NewReplacer(`\`, `\\`, "*", `\*`, "?", `\?`, "[", `\[`, "]", `\]`)
 )
 
 // AppImageFamily strips packaging and version tokens while keeping build
 // variants such as portable, nightly, or ubuntu22.04.
 func AppImageFamily(name string) string {
 	name = strings.TrimSuffix(strings.ToLower(name), ".appimage")
+	name = ubuntuAlias.ReplaceAllString(name, "${1}ubuntu${2}.04${3}")
+	name = portableRevision.ReplaceAllString(name, "${1}${2}")
 	name = assetArch.ReplaceAllString(name, "${1}${3}")
 	name = versionInName.ReplaceAllString(name, "${1}${2}")
 	name = buildNumber.ReplaceAllString(name, "${1}${2}")
 	return strings.Join(nameParts.FindAllString(name, -1), " ")
+}
+
+// GitHubSearchFamily excludes packaging qualifiers from the repository query.
+// Asset matching still uses the full family.
+func GitHubSearchFamily(family string) string {
+	return strings.TrimSuffix(ubuntuVariant.ReplaceAllString(family, ""), " anylinux")
+}
+
+// SourceConfig builds a version-independent glob when the asset contains a version.
+func (candidate GitHubCandidate) SourceConfig() (Config, error) {
+	owner, repo, ok := strings.Cut(candidate.Repository, "/")
+	stem := strings.TrimSuffix(candidate.Asset, path.Ext(candidate.Asset))
+	family := AppImageFamily(candidate.Asset)
+	if !ok || !validRepoPart(owner) || !validRepoPart(repo) || family == "" ||
+		!strings.EqualFold(path.Ext(candidate.Asset), ".appimage") {
+		return Config{}, fmt.Errorf("invalid reviewed GitHub release asset")
+	}
+	pattern := globLiteral.Replace(candidate.Asset)
+	if version := assetVersion.FindStringSubmatchIndex(stem); version != nil {
+		pattern = globLiteral.Replace(candidate.Asset[:version[4]]) + "*" + globLiteral.Replace(candidate.Asset[version[5]:])
+	}
+	return Config{Type: "github", Owner: owner, Repo: repo, Tag: "latest", Pattern: pattern, AssetFamily: family}, nil
 }
 
 func architectureInName(name string) string {
@@ -146,8 +202,12 @@ func DiscoverGitHub(ctx context.Context, family, arch string) ([]GitHubCandidate
 }
 
 func discoverGitHub(ctx context.Context, api, family, arch string) ([]GitHubCandidate, error) {
+	search := strings.ReplaceAll(GitHubSearchFamily(family), " ", "-")
+	if strings.HasSuffix(family, " anylinux") {
+		search += " appimage"
+	}
 	query := url.Values{
-		"q":        {strings.ReplaceAll(family, " ", "-") + " in:name"},
+		"q":        {search + " in:name"},
 		"per_page": {"5"},
 	}
 	result, err := githubJSON[repositorySearch](ctx, api+"/search/repositories?"+query.Encode(), "search GitHub repositories")

@@ -247,3 +247,32 @@ func TestParallelMapEmpty(t *testing.T) {
 		t.Fatalf("got %v, want empty", got)
 	}
 }
+
+func TestAppendReviewedSourcePreservesExistingConfiguration(t *testing.T) {
+	data := []byte("# existing comment\n[sources]\n[sources.other]\ntype = 'static'\nurl = 'https://example.org/other.AppImage'\n")
+	config := updates.Config{
+		Type: "github", Owner: "publisher", Repo: "app", Tag: "latest",
+		Pattern: "App-*-x86_64.AppImage", AssetFamily: "app",
+	}
+	saved, err := appendSource(data, "app.v2", config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(string(saved), string(data)) {
+		t.Fatal("existing config text was rewritten")
+	}
+	path := filepath.Join(t.TempDir(), "config.toml")
+	if err := os.WriteFile(path, saved, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	decoded, err := readConfigFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if decoded.Sources["app.v2"] != config || decoded.Sources["other"].Type != "static" {
+		t.Fatalf("unexpected sources: %+v", decoded.Sources)
+	}
+	if _, err := appendSource(saved, "app.v2", config); err == nil {
+		t.Fatal("duplicate source was accepted")
+	}
+}

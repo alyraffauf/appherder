@@ -4,7 +4,7 @@
 
 - AppHerder's existing engine resolves configured and embedded update sources, downloads releases, and manages installed AppImages and rollback history.
 - `discover` scans a file or the immediate contents of a directory. It skips configured and embedded sources, queries GitHub for stable releases, and lists matching asset names and URLs.
-- `--review` accepts a choice or skip for ambiguous matches during the session. Discovery is read-only. Saving a source and installing an update are outside this command's scope.
+- `--review` accepts a choice or skip during the session. `--save-source` previews a mapping, verifies that it resolves to the selected asset, and saves it after confirmation for AppHerder-managed files. `upgrade --check` reads the saved mapping.
 - `--laya-model` asks a local Ollaya instance for an advisory choice. The manual candidate list remains available when the model abstains or the server is unavailable.
 
 ## Verification
@@ -12,6 +12,8 @@
 - Go CLI build, all Go packages, race-enabled tests, vet, formatting, and the upstream structural lint passed.
 - The live Bambu Studio scan found both Ubuntu builds. Interactive review accepted a valid selection after rejecting an out-of-range number. The local file's SHA-256 was identical before and after review.
 - Empty directory, malformed AppImage, permission denial, and unreachable GitHub produced the expected CLI outcomes. An existing configured source was detected with network access disabled.
+- A real Bambu Studio AppImage in an isolated AppHerder profile passed discover, preview, decline, save, rediscover, and upgrade check. The installed file checksum and existing config comment were preserved. Saving an unmanaged file or to a read-only config was rejected.
+- Live GitHub discovery using both historical filenames found the expected Bambu Studio Ubuntu 24.04 and Audacity anylinux assets. This check used filename aliases of a local x86-64 AppImage to exercise the actual repository and release search.
 - Local Ollaya 0.18.0 with `laya:en` ran through the live Bambu Studio review. The model advice abstained on the two builds. An unavailable model also left manual review usable.
 
 ## Advisory benchmark
@@ -27,7 +29,7 @@ On 2026-12-29, eight hand-labeled scenarios used real current and older GitHub a
 
 The only suggestion at 0.80 matched the exact filename. Reversing the candidates lowered its probability from 0.8082 to 0.5852, causing an abstention. The cutoff stays at 0.80.
 
-Two release naming changes also exposed limits in the filename filter before model inference. Bambu Studio changed `ubu24` to `ubuntu24.04`, and the Audacity repack changed its packaging revision from `-1-anylinux` to `-2-anylinux`. The current matcher treats those as distinct asset families.
+Two release naming changes also exposed limits in the filename filter before model inference. Bambu Studio changed `ubu24` to `ubuntu24.04`, and the Audacity repack changed its packaging revision from `-1-anylinux` to `-2-anylinux`. The filename matcher now preserves the Ubuntu release and keeps the Audacity package family across these changes.
 
 ## Scope and limits
 

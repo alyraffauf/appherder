@@ -95,3 +95,62 @@ func TestDiscoveryPreservesVariantsAndArchitecture(t *testing.T) {
 		})
 	}
 }
+
+func TestReviewedSourcesPreserveVariantsAcrossReleaseNames(t *testing.T) {
+	for _, tc := range []struct {
+		repo, local, reviewed, next, alternate string
+	}{
+		{"bambulab/BambuStudio", "BambuStudio_ubu24-v02.09.02.62-20261124164959.AppImage",
+			"BambuStudio_ubuntu24.04-v02.09.02.65-20261208142859.AppImage",
+			"BambuStudio_ubuntu24.04-v02.09.02.66-20261228142859.AppImage",
+			"BambuStudio_ubuntu22.04-v02.09.02.65-20261208150728.AppImage"},
+		{"pkgforge-dev/Audacity-AppImage", "Audacity-3.7.9-1-anylinux-x86_64.AppImage",
+			"Audacity-3.7.9-2-anylinux-x86_64.AppImage", "Audacity-4.0.0-3-anylinux-x86_64.AppImage",
+			"Audacity-4.0.0-3-anylinux-aarch64.AppImage"},
+	} {
+		t.Run(tc.repo, func(t *testing.T) {
+			reviewed := ghAsset{Name: tc.reviewed, URL: "https://github.com/" + tc.repo + "/releases/download/v2/" + tc.reviewed}
+			family := AppImageFamily(tc.local)
+			candidate, ok := matchingCandidate(tc.repo, "v2", reviewed, family, "x86_64")
+			if !ok {
+				t.Fatalf("current asset failed to match local family %q", family)
+			}
+			alternate := ghAsset{Name: tc.alternate, URL: "https://github.com/" + tc.repo + "/releases/download/v2/" + tc.alternate}
+			if _, ok := matchingCandidate(tc.repo, "v2", alternate, family, "x86_64"); ok {
+				t.Fatal("different build passed discovery")
+			}
+			config, err := candidate.SourceConfig()
+			if err != nil {
+				t.Fatal(err)
+			}
+			source := githubReleaseSource{pattern: config.Pattern, assetFamily: config.AssetFamily}
+			selected, err := source.selectAsset([]ghAsset{alternate, {Name: tc.next}})
+			if err != nil || selected.Name != tc.next {
+				t.Fatalf("next release selection = %q, %v (pattern %q)", selected.Name, err, config.Pattern)
+			}
+			if _, err := source.selectAsset([]ghAsset{reviewed, {Name: tc.next}}); err == nil {
+				t.Fatal("two matching assets were accepted")
+			}
+		})
+	}
+}
+
+func TestDiscoveryQueriesKeepPackagingOutOfAppName(t *testing.T) {
+	for _, tc := range []struct{ file, query string }{
+		{"BambuStudio_ubu24-v02.09.02.62-20261124164959.AppImage", "bambustudio in:name"},
+		{"Audacity-3.7.9-1-anylinux-x86_64.AppImage", "audacity appimage in:name"},
+	} {
+		t.Run(tc.file, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if got := r.URL.Query().Get("q"); got != tc.query {
+					t.Errorf("repository query = %q, want %q", got, tc.query)
+				}
+				w.Write([]byte(`{"items":[]}`))
+			}))
+			defer server.Close()
+			if _, err := discoverGitHub(context.Background(), server.URL, AppImageFamily(tc.file), "x86_64"); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}

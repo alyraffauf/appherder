@@ -320,7 +320,7 @@ func (a App) discoverOne(ctx context.Context, path string) Discovery {
 	if family != "" {
 		result.Candidates, result.Err = updates.DiscoverGitHub(ctx, family, arch)
 	}
-	if len(result.Candidates) == 0 && result.Err == nil {
+	if len(result.Candidates) == 0 && result.Err == nil && updates.GitHubSearchFamily(family) == family {
 		// A renamed image may still carry its publisher's application name.
 		if desktop, _ := readEmbeddedDesktop(ctx, path); desktop != nil {
 			name, _ := desktop.Get(desktopEntrySection, "Name")

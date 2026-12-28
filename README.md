@@ -182,12 +182,13 @@ Coming from another AppImage tool? `appherder migrate` adopts the apps in `~/App
 appherder discover                                          # configured AppImage directory
 appherder discover --review ~/Applications                  # review ambiguous matches
 appherder discover ~/Downloads/Foo.AppImage                  # inspect one file
+appherder discover --save-source                            # preview and save a source for a managed app
 appherder discover --review --laya-model laya:en ~/Applications
 ```
 
 Discovery skips AppImages that already have an update source. For the rest, it searches GitHub by application name and checks the latest stable release of up to five repositories per search. It lists exact AppImage assets and filters out architectures that conflict with the local file. Assets with no architecture in their names are flagged for review.
 
-Review selections last for the current run. Discovery fetches release metadata and leaves files, configuration, and launchers untouched. App names used as search terms are sent to GitHub. Set `GH_TOKEN` or `GITHUB_TOKEN` to raise GitHub's rate limit.
+Review selections last for the current run. With `--save-source`, selecting an asset previews its repository and filename pattern. Confirm with `y` to save it for an AppHerder-managed app, then run `appherder upgrade --check` to check the source. Saved patterns must resolve to one asset in the reviewed build family. Discovery fetches release metadata, and only a confirmed save writes configuration. App names used as search terms are sent to GitHub. Set `GH_TOKEN` or `GITHUB_TOKEN` to raise GitHub's rate limit.
 
 The optional `--laya-model` flag sends the filename and candidate names to [Ollaya](https://ollaya.dev/) on `127.0.0.1:11435`. Start Ollaya and pull `laya:en` separately to use it. The first request may take longer while the model loads. The scanner shows a suggestion only at a model-reported probability of 0.80 or higher. Each candidate remains available for manual review.
 
