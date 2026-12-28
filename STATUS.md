@@ -14,6 +14,21 @@
 - Empty directory, malformed AppImage, permission denial, and unreachable GitHub produced the expected CLI outcomes. An existing configured source was detected with network access disabled.
 - Local Ollaya 0.18.0 with `laya:en` ran through the live Bambu Studio review. The model advice abstained on the two builds. An unavailable model also left manual review usable.
 
+## Advisory benchmark
+
+On 2026-12-29, eight hand-labeled scenarios used real current and older GitHub asset names from Bambu Studio, official and repackaged Audacity, and KeePassXC. Five scenarios had an expected asset. Three used generic filenames with insufficient information to choose. Both candidate orders were evaluated for each case using the CLI's prompt and local Ollaya 0.18.0 with `laya:en` (manifest `c305a9276531a47000bf93559d2c94f1ed6cbb67055c9151084682dad7655e9d`). This measured the choice component on supplied shortlists. It used no asset downloads and gives no estimate of repository search or ranking performance on unseen AppImages. [Bambu Studio releases](https://github.com/bambulab/BambuStudio/releases) · [Audacity releases](https://github.com/audacity/audacity/releases) · [Audacity repack releases](https://github.com/pkgforge-dev/Audacity-AppImage/releases) · [KeePassXC releases](https://github.com/keepassxreboot/keepassxc/releases)
+
+| Method | Correct suggestions | Wrong suggestions | Abstentions on known matches | Abstentions on ambiguous cases |
+| --- | ---: | ---: | ---: | ---: |
+| Unique exact filename | 2 | 0 | 8 | 6 |
+| Laya at 0.80 (current) | 1 | 0 | 9 | 6 |
+| Laya at 0.50 (exploratory) | 3 | 1 | 7 | 5 |
+| Laya at 0.40 (exploratory) | 7 | 9 | 0 | 0 |
+
+The only suggestion at 0.80 matched the exact filename. Reversing the candidates lowered its probability from 0.8082 to 0.5852, causing an abstention. The cutoff stays at 0.80.
+
+Two release naming changes also exposed limits in the filename filter before model inference. Bambu Studio changed `ubu24` to `ubuntu24.04`, and the Audacity repack changed its packaging revision from `-1-anylinux` to `-2-anylinux`. The current matcher treats those as distinct asset families.
+
 ## Scope and limits
 
 - Discovery covers public GitHub stable releases and checks the top five repository search results per search. The existing AppHerder update engine has its own additional source types.
