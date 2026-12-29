@@ -27,6 +27,7 @@ type Config struct {
 	Tag         string `toml:"tag"`
 	Pattern     string `toml:"pattern"`
 	AssetFamily string `toml:"asset_family,omitempty"`
+	AssetArch   string `toml:"asset_arch,omitempty"`
 	URL         string `toml:"url"`
 	VersionKey  string `toml:"version_key"`
 	URLKey      string `toml:"url_key"`
@@ -95,6 +96,7 @@ func (sc Config) ToSource() (Source, error) {
 			tag:         sc.Tag,
 			pattern:     sc.Pattern,
 			assetFamily: sc.AssetFamily,
+			assetArch:   sc.AssetArch,
 		}, nil
 	case "gitlab":
 		host := sc.Host

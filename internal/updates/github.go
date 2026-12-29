@@ -16,6 +16,7 @@ const githubAPI = "https://api.github.com"
 type githubReleaseSource struct {
 	owner, repo, tag, pattern string
 	assetFamily               string
+	assetArch                 string
 	api                       string // base API URL; "" means api.github.com (overridable for tests)
 }
 
@@ -62,6 +63,9 @@ func (s githubReleaseSource) selectAsset(assets []ghAsset) (ghAsset, error) {
 		}
 		if !matches || !strings.HasSuffix(strings.ToLower(asset.Name), ".appimage") ||
 			AppImageFamily(asset.Name) != s.assetFamily {
+			continue
+		}
+		if arch := architectureInName(asset.Name); s.assetArch != "" && arch != "" && arch != s.assetArch {
 			continue
 		}
 		if selected.Name != "" {
@@ -125,6 +129,7 @@ type GitHubCandidate struct {
 type repositorySearch struct {
 	Items []struct {
 		FullName string `json:"full_name"`
+		Private  bool   `json:"private"`
 	} `json:"items"`
 	Incomplete bool `json:"incomplete_results"`
 }
@@ -138,7 +143,7 @@ var (
 	ubuntuAlias      = regexp.MustCompile(`(^|[-_. ])ubu(20|22|24|26)($|[-_. ])`)
 	ubuntuVariant    = regexp.MustCompile(` ubuntu(?:20|22|24|26) 04$`)
 	portableRevision = regexp.MustCompile(`(\d+\.\d+)-\d+([-_]anylinux\b)`)
-	assetVersion     = regexp.MustCompile(`(?i)(^|[-_ ])(v?\d+(?:\.\d+)+(?:[-+]\d+)?)([-_+ ]|$)`)
+	assetVersion     = regexp.MustCompile(`(?i)(^|[-_. ])(v?\d+(?:\.\d+)+(?:[-+]\d+)?|\d{8,})([-_+ ]|$)`)
 	globLiteral      = strings.NewReplacer(`\`, `\\`, "*", `\*`, "?", `\?`, "[", `\[`, "]", `\]`)
 )
 
@@ -157,7 +162,11 @@ func AppImageFamily(name string) string {
 // GitHubSearchFamily excludes packaging qualifiers from the repository query.
 // Asset matching still uses the full family.
 func GitHubSearchFamily(family string) string {
-	return strings.TrimSuffix(ubuntuVariant.ReplaceAllString(family, ""), " anylinux")
+	search := ubuntuVariant.ReplaceAllString(family, "")
+	for _, qualifier := range []string{" anylinux", " portable", " nightly"} {
+		search = strings.TrimSuffix(search, qualifier)
+	}
+	return search
 }
 
 // SourceConfig builds a version-independent glob when the asset contains a version.
@@ -207,7 +216,7 @@ func discoverGitHub(ctx context.Context, api, family, arch string) ([]GitHubCand
 		search += " appimage"
 	}
 	query := url.Values{
-		"q":        {search + " in:name"},
+		"q":        {search + " in:name is:public"},
 		"per_page": {"5"},
 	}
 	result, err := githubJSON[repositorySearch](ctx, api+"/search/repositories?"+query.Encode(), "search GitHub repositories")
@@ -221,7 +230,7 @@ func discoverGitHub(ctx context.Context, api, family, arch string) ([]GitHubCand
 	}
 	for _, repo := range result.Items {
 		owner, name, ok := strings.Cut(repo.FullName, "/")
-		if !ok || !validRepoPart(owner) || !validRepoPart(name) {
+		if repo.Private || !ok || !validRepoPart(owner) || !validRepoPart(name) {
 			continue
 		}
 		source := githubReleaseSource{api: api, owner: owner, repo: name}

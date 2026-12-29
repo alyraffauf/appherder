@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 )
 
@@ -137,8 +138,8 @@ func TestReviewedSourcesPreserveVariantsAcrossReleaseNames(t *testing.T) {
 
 func TestDiscoveryQueriesKeepPackagingOutOfAppName(t *testing.T) {
 	for _, tc := range []struct{ file, query string }{
-		{"BambuStudio_ubu24-v02.09.02.62-20261124164959.AppImage", "bambustudio in:name"},
-		{"Audacity-3.7.9-1-anylinux-x86_64.AppImage", "audacity appimage in:name"},
+		{"BambuStudio_ubu24-v02.09.02.62-20261124164959.AppImage", "bambustudio in:name is:public"},
+		{"Audacity-3.7.9-1-anylinux-x86_64.AppImage", "audacity appimage in:name is:public"},
 	} {
 		t.Run(tc.file, func(t *testing.T) {
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -152,5 +153,26 @@ func TestDiscoveryQueriesKeepPackagingOutOfAppName(t *testing.T) {
 				t.Fatal(err)
 			}
 		})
+	}
+}
+
+func TestReviewedPatternTracksDateAndDottedVersions(t *testing.T) {
+	for _, tc := range []struct{ old, next string }{
+		{"App-20261201.AppImage", "App-20261202.AppImage"},
+		{"App.v1.2.3.AppImage", "App.v1.2.4.AppImage"},
+	} {
+		candidate := GitHubCandidate{Repository: "publisher/app", Asset: tc.old}
+		cfg, err := candidate.SourceConfig()
+		if err != nil {
+			t.Fatal(err)
+		}
+		source := githubReleaseSource{pattern: cfg.Pattern, assetFamily: cfg.AssetFamily, assetArch: "x86_64"}
+		otherArch := strings.TrimSuffix(tc.next, ".AppImage") + "-aarch64.AppImage"
+		if _, err := source.selectAsset([]ghAsset{{Name: otherArch}}); err == nil {
+			t.Fatalf("accepted wrong architecture %s", otherArch)
+		}
+		if got, err := source.selectAsset([]ghAsset{{Name: tc.next}}); err != nil || got.Name != tc.next {
+			t.Fatalf("%q: selected %q, %v", cfg.Pattern, got.Name, err)
+		}
 	}
 }

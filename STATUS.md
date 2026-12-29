@@ -16,6 +16,11 @@
 - Live GitHub discovery using both historical filenames found the expected Bambu Studio Ubuntu 24.04 and Audacity anylinux assets. This check used filename aliases of a local x86-64 AppImage to exercise the actual repository and release search.
 - Local Ollaya 0.18.0 with `laya:en` ran through the live Bambu Studio review. The model advice abstained on the two builds. An unavailable model also left manual review usable.
 
+## PR review
+
+- Reviewed mappings retain the installed architecture and validate the downloaded AppImage before installation. Upgrades preserve the existing app identity.
+- Dotted versions and numeric build stamps can advance across releases. Saving a new source preserves comments in regular and inline TOML tables. Discovery preserves recognized packaging variants and searches public repositories.
+
 ## Advisory benchmark
 
 On 2026-12-29, eight hand-labeled scenarios used real current and older GitHub asset names from Bambu Studio, official and repackaged Audacity, and KeePassXC. Five scenarios had an expected asset. Three used generic filenames with insufficient information to choose. Both candidate orders were evaluated for each case using the CLI's prompt and local Ollaya 0.18.0 with `laya:en` (manifest `c305a9276531a47000bf93559d2c94f1ed6cbb67055c9151084682dad7655e9d`). This measured the choice component on supplied shortlists. It used no asset downloads and gives no estimate of repository search or ranking performance on unseen AppImages. [Bambu Studio releases](https://github.com/bambulab/BambuStudio/releases) · [Audacity releases](https://github.com/audacity/audacity/releases) · [Audacity repack releases](https://github.com/pkgforge-dev/Audacity-AppImage/releases) · [KeePassXC releases](https://github.com/keepassxreboot/keepassxc/releases)
@@ -35,4 +40,4 @@ Two release naming changes also exposed limits in the filename filter before mod
 
 - Discovery covers public GitHub stable releases and checks the top five repository search results per search. The existing AppHerder update engine has its own additional source types.
 - File architecture comes from the local ELF header. A candidate with no architecture in its asset name is marked for manual review.
-- GTK GUI and hosted CI are unverified.
+- GTK GUI is unverified. The upstream PR's GitHub Actions run requires maintainer approval.

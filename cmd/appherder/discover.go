@@ -31,6 +31,9 @@ func newDiscoverCommand(a appherder.App) *cobra.Command {
 				path = args[0]
 			}
 			results, err := a.Discover(cmd.Context(), path)
+			if err != nil && len(results) == 0 {
+				return err
+			}
 			failures := printDiscovery(cmd, a, results, review, saveSource, model)
 			if err != nil {
 				return err

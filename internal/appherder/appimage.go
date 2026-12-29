@@ -306,7 +306,7 @@ func (a App) discoverOne(ctx context.Context, path string) Discovery {
 		result.Err = err
 		return result
 	}
-	source, err := a.SourceForAppImage(path)
+	source, err := a.discoverySource(path)
 	if err != nil {
 		result.Err = err
 		return result
@@ -322,7 +322,10 @@ func (a App) discoverOne(ctx context.Context, path string) Discovery {
 	}
 	if len(result.Candidates) == 0 && result.Err == nil && updates.GitHubSearchFamily(family) == family {
 		// A renamed image may still carry its publisher's application name.
-		if desktop, _ := readEmbeddedDesktop(ctx, path); desktop != nil {
+		desktop, err := readEmbeddedDesktop(ctx, path)
+		if err != nil {
+			result.Err = err
+		} else if desktop != nil {
 			name, _ := desktop.Get(desktopEntrySection, "Name")
 			if hint := updates.AppImageFamily(name); hint != "" && hint != family {
 				result.Candidates, result.Err = updates.DiscoverGitHub(ctx, hint, arch)
@@ -330,6 +333,20 @@ func (a App) discoverOne(ctx context.Context, path string) Discovery {
 		}
 	}
 	return result
+}
+
+func (a App) discoverySource(file string) (updates.Source, error) {
+	name := strings.TrimSuffix(filepath.Base(file), filepath.Ext(file))
+	if source, ok := a.config.Sources[name]; ok {
+		managed, err := a.managesAppImage(file, name)
+		if err != nil {
+			return nil, err
+		}
+		if managed {
+			return source.ToSource()
+		}
+	}
+	return sourceFromELF(file)
 }
 
 func appImageArchitecture(path string) (string, error) {

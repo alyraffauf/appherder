@@ -11,6 +11,7 @@ import (
 	"github.com/adrg/xdg"
 	"github.com/alyraffauf/appherder/internal/updates"
 	"github.com/pelletier/go-toml/v2"
+	"github.com/pelletier/go-toml/v2/unstable"
 )
 
 // App is the core engine for managing AppImages. It holds no CLI or I/O
@@ -144,6 +145,10 @@ func (a App) SaveDiscoveredSource(ctx context.Context, file string, candidate up
 	if err != nil {
 		return err
 	}
+	config.AssetArch, err = appImageArchitecture(file)
+	if err != nil {
+		return err
+	}
 	source, err := config.ToSource()
 	if err != nil {
 		return err
@@ -176,6 +181,9 @@ func appendSource(data []byte, name string, config updates.Config) ([]byte, erro
 		"type": config.Type, "owner": config.Owner, "repo": config.Repo, "tag": config.Tag,
 		"pattern": config.Pattern, "asset_family": config.AssetFamily,
 	}
+	if config.AssetArch != "" {
+		entry["asset_arch"] = config.AssetArch
+	}
 	addition, err := toml.Marshal(map[string]any{"sources": map[string]any{name: entry}})
 	if err != nil {
 		return nil, err
@@ -186,17 +194,41 @@ func appendSource(data []byte, name string, config updates.Config) ([]byte, erro
 		return merged, nil
 	}
 
-	// An inline sources table cannot be extended with a table declaration.
-	var doc map[string]any
-	if err := toml.Unmarshal(data, &doc); err != nil {
-		return nil, err
+	return insertInlineSource(data, name, entry)
+}
+
+func insertInlineSource(data []byte, name string, entry map[string]string) ([]byte, error) {
+	var parser unstable.Parser
+	parser.Reset(data)
+	for parser.NextExpression() {
+		expr := parser.Expression()
+		if expr.Kind == unstable.Table || expr.Kind == unstable.ArrayTable {
+			break // Subsequent keys belong to their declared table.
+		}
+		if expr.Kind != unstable.KeyValue || expr.Value().Kind != unstable.InlineTable {
+			continue
+		}
+		keys := expr.Key()
+		if !keys.Next() || !strings.EqualFold(string(keys.Node().Data), "sources") || keys.Next() {
+			continue
+		}
+		var encoded bytes.Buffer
+		if err := toml.NewEncoder(&encoded).SetTablesInline(true).Encode(map[string]any{name: entry}); err != nil {
+			return nil, err
+		}
+		separator := ""
+		if expr.Value().Child() != nil {
+			separator = ", "
+		}
+		at := int(expr.Value().Raw.Offset) + 1
+		result := bytes.Join([][]byte{data[:at], bytes.TrimSpace(encoded.Bytes()), []byte(separator), data[at:]}, nil)
+		var checked Config
+		if err := toml.Unmarshal(result, &checked); err != nil {
+			return nil, err
+		}
+		return result, nil
 	}
-	sources, ok := doc["sources"].(map[string]any)
-	if !ok {
-		return nil, fmt.Errorf("could not extend the config's sources table")
-	}
-	sources[name] = entry
-	return toml.Marshal(doc)
+	return nil, fmt.Errorf("could not extend the config's sources table")
 }
 
 func (a App) managesAppImage(file, name string) (bool, error) {
