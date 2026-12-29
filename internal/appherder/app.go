@@ -168,9 +168,7 @@ func (a App) SaveDiscoveredSource(ctx context.Context, file string, candidate up
 
 // Append a regular TOML table without rewriting the user's existing comments.
 func appendSource(data []byte, name string, config updates.Config) ([]byte, error) {
-	var existing struct {
-		Sources map[string]updates.Config
-	}
+	var existing Config
 	if err := toml.Unmarshal(data, &existing); err != nil {
 		return nil, fmt.Errorf("parse existing config: %w", err)
 	}

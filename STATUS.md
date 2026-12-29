@@ -18,7 +18,7 @@
 
 ## PR review
 
-- Reviewed mappings retain the installed architecture and validate the downloaded AppImage before installation. Upgrades preserve the existing app identity.
+- Reviewed mappings retain the installed architecture and validate the downloaded AppImage before installation. Upgrades using a reviewed mapping preserve the existing app identity.
 - Dotted versions and numeric build stamps can advance across releases. Saving a new source preserves comments in regular and inline TOML tables. Discovery preserves recognized packaging variants and searches public repositories.
 
 ## Advisory benchmark

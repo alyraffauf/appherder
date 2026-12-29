@@ -292,7 +292,15 @@ func TestAppendReviewedSourcePreservesInlineTable(t *testing.T) {
 	}
 }
 
-func TestApplyUpgradeKeepsDesktoplessAppIdentity(t *testing.T) {
+func TestAppendReviewedSourceRejectsInvalidConfig(t *testing.T) {
+	data := []byte("max_saved_versions = 'three'\n")
+	_, err := appendSource(data, "app", updates.Config{Type: "github"})
+	if err == nil {
+		t.Fatal("saved a source into a config the application cannot load")
+	}
+}
+
+func TestApplyReviewedUpgradeKeepsDesktoplessAppIdentity(t *testing.T) {
 	if _, err := exec.LookPath("mksquashfs"); err != nil {
 		t.Skip("mksquashfs not installed")
 	}
@@ -309,6 +317,9 @@ func TestApplyUpgradeKeepsDesktoplessAppIdentity(t *testing.T) {
 
 	app, home := newTestApp(t)
 	name := "mytool"
+	app.config.Sources = map[string]updates.Config{
+		name: {Type: "github", AssetFamily: name},
+	}
 	file := filepath.Join(home, "AppImages", name+".appimage")
 	if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
 		t.Fatal(err)

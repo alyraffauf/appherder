@@ -168,11 +168,12 @@ func (a App) applyUpgrade(ctx context.Context, check UpgradeCheck, progress upda
 	}
 	defer os.Remove(tmpName)
 
-	_, err = a.install(ctx, tmpName, installOptions{
-		want:         releaseChecksum(check.Release),
-		expectedName: check.Name,
-		expectedArch: a.config.Sources[check.Name].AssetArch,
-	})
+	options := installOptions{want: releaseChecksum(check.Release)}
+	if source := a.config.Sources[check.Name]; source.AssetFamily != "" {
+		options.expectedName = check.Name
+		options.expectedArch = source.AssetArch
+	}
+	_, err = a.install(ctx, tmpName, options)
 	return err
 }
 
