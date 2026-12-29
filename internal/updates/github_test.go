@@ -159,7 +159,11 @@ func TestDiscoveryQueriesKeepPackagingOutOfAppName(t *testing.T) {
 func TestReviewedPatternTracksDateAndDottedVersions(t *testing.T) {
 	for _, tc := range []struct{ old, next string }{
 		{"App-20261201.AppImage", "App-20261202.AppImage"},
+		{"App-linux-20261201-x86_64.AppImage", "App-linux-20261202-x86_64.AppImage"},
 		{"App.v1.2.3.AppImage", "App.v1.2.4.AppImage"},
+		{"App.v1.2.3.x86_64.AppImage", "App.v1.2.4.x86_64.AppImage"},
+		{"App.20261201.AppImage", "App.20261202.AppImage"},
+		{"BambuStudio_ubu24-v02.09.02.62-20261124164959.AppImage", "BambuStudio_ubuntu24.04-v02.09.02.65-20261208142859.AppImage"},
 	} {
 		candidate := GitHubCandidate{Repository: "publisher/app", Asset: tc.old}
 		cfg, err := candidate.SourceConfig()
@@ -167,7 +171,7 @@ func TestReviewedPatternTracksDateAndDottedVersions(t *testing.T) {
 			t.Fatal(err)
 		}
 		source := githubReleaseSource{pattern: cfg.Pattern, assetFamily: cfg.AssetFamily, assetArch: "x86_64"}
-		otherArch := strings.TrimSuffix(tc.next, ".AppImage") + "-aarch64.AppImage"
+		otherArch := strings.TrimSuffix(strings.TrimSuffix(tc.next, ".AppImage"), ".x86_64") + "-aarch64.AppImage"
 		if _, err := source.selectAsset([]ghAsset{{Name: otherArch}}); err == nil {
 			t.Fatalf("accepted wrong architecture %s", otherArch)
 		}

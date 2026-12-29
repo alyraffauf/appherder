@@ -136,14 +136,16 @@ type repositorySearch struct {
 
 var (
 	repoPart         = regexp.MustCompile(`^[a-zA-Z0-9_.-]+$`)
-	versionInName    = regexp.MustCompile(`(^|[-_. ])v?[0-9]+(?:\.[0-9]+)+(?:[-+][0-9]{8,})?($|[-_+ ])`)
-	buildNumber      = regexp.MustCompile(`(^|[-_ ])(?:[0-9]{8,}|appimage|linux)($|[-_ ])`)
+	versionInName    = regexp.MustCompile(`(^|[-_. ])v?[0-9]+(?:\.[0-9]+)+(?:[-+][0-9]{8,})?($|[-_.+ ])`)
+	buildNumber      = regexp.MustCompile(`(^|[-_. ])[0-9]{8,}($|[-_. ])`)
+	packagingToken   = regexp.MustCompile(`(^|[-_. ])(?:appimage|linux)($|[-_. ])`)
 	nameParts        = regexp.MustCompile(`[a-z0-9]+`)
 	assetArch        = regexp.MustCompile(`(^|[-_. ])(x86[_-]64|amd64|x64|aarch64|arm64|armv7l?|armhf|i[3-6]86|x86|riscv64|loongarch64|ppc64le|s390x)($|[-_. ])`)
 	ubuntuAlias      = regexp.MustCompile(`(^|[-_. ])ubu(20|22|24|26)($|[-_. ])`)
 	ubuntuVariant    = regexp.MustCompile(` ubuntu(?:20|22|24|26) 04$`)
+	ubuntuAssetToken = regexp.MustCompile(`(?i)[-_. ](?:ubu(?:20|22|24|26)|ubuntu(?:20|22|24|26)\.04)(?:$|[-_. ])`)
 	portableRevision = regexp.MustCompile(`(\d+\.\d+)-\d+([-_]anylinux\b)`)
-	assetVersion     = regexp.MustCompile(`(?i)(^|[-_. ])(v?\d+(?:\.\d+)+(?:[-+]\d+)?|\d{8,})([-_+ ]|$)`)
+	assetVersion     = regexp.MustCompile(`(?i)(^|[-_. ])(v?\d+(?:\.\d+)+(?:[-+]\d+)?|\d{8,})([-_.+ ]|$)`)
 	globLiteral      = strings.NewReplacer(`\`, `\\`, "*", `\*`, "?", `\?`, "[", `\[`, "]", `\]`)
 )
 
@@ -156,6 +158,7 @@ func AppImageFamily(name string) string {
 	name = assetArch.ReplaceAllString(name, "${1}${3}")
 	name = versionInName.ReplaceAllString(name, "${1}${2}")
 	name = buildNumber.ReplaceAllString(name, "${1}${2}")
+	name = packagingToken.ReplaceAllString(name, "${1}${2}")
 	return strings.Join(nameParts.FindAllString(name, -1), " ")
 }
 
@@ -179,7 +182,9 @@ func (candidate GitHubCandidate) SourceConfig() (Config, error) {
 		return Config{}, fmt.Errorf("invalid reviewed GitHub release asset")
 	}
 	pattern := globLiteral.Replace(candidate.Asset)
-	if version := assetVersion.FindStringSubmatchIndex(stem); version != nil {
+	if variant := ubuntuAssetToken.FindStringIndex(stem); variant != nil {
+		pattern = globLiteral.Replace(stem[:variant[0]]) + "*" + globLiteral.Replace(path.Ext(candidate.Asset))
+	} else if version := assetVersion.FindStringSubmatchIndex(stem); version != nil {
 		pattern = globLiteral.Replace(candidate.Asset[:version[4]]) + "*" + globLiteral.Replace(candidate.Asset[version[5]:])
 	}
 	return Config{Type: "github", Owner: owner, Repo: repo, Tag: "latest", Pattern: pattern, AssetFamily: family}, nil
