@@ -18,6 +18,7 @@ import (
 type installOptions struct {
 	want         expectedChecksum
 	expectedName string
+	expectedArch string
 }
 
 func (a App) Install(appimage string) (string, error) {
@@ -30,7 +31,17 @@ func (a App) install(ctx context.Context, appimage string, opts installOptions) 
 		return "", fmt.Errorf("resolve AppImage path %q: %w", appimage, err)
 	}
 
-	// Verify before openAppImage, because DwarFS extraction executes the AppImage.
+	if opts.expectedArch != "" {
+		arch, err := appImageArchitecture(appimage)
+		if err != nil {
+			return "", err
+		}
+		if arch != opts.expectedArch {
+			return "", fmt.Errorf("AppImage architecture %q differs from reviewed architecture %q", arch, opts.expectedArch)
+		}
+	}
+
+	// Verify before opening the AppImage filesystem.
 	// Defer pinned-key checks until the desktop file reveals the app name.
 	fingerprint, err := verifyAppImage(appimage, "", opts.want)
 	if err != nil {
@@ -157,9 +168,12 @@ func (a App) applyUpgrade(ctx context.Context, check UpgradeCheck, progress upda
 	}
 	defer os.Remove(tmpName)
 
-	_, err = a.install(ctx, tmpName, installOptions{
-		want: releaseChecksum(check.Release),
-	})
+	options := installOptions{want: releaseChecksum(check.Release)}
+	if source := a.config.Sources[check.Name]; source.AssetFamily != "" {
+		options.expectedName = check.Name
+		options.expectedArch = source.AssetArch
+	}
+	_, err = a.install(ctx, tmpName, options)
 	return err
 }
 
@@ -329,6 +343,7 @@ func (a App) ensureOne(ctx context.Context, name string, sc updates.Config, prog
 	if _, err := a.install(ctx, tmpName, installOptions{
 		want:         releaseChecksum(rel),
 		expectedName: name,
+		expectedArch: sc.AssetArch,
 	}); err != nil {
 		return EnsureResult{Name: name, Err: err}
 	}

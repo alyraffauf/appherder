@@ -29,6 +29,7 @@ func newRootCommand(a appherder.App, stdout io.Writer, stderr io.Writer) *cobra.
 		newEnsureCommand(a),
 		newUninstallCommand(a),
 		newListCommand(a),
+		newDiscoverCommand(a),
 		newEnvCommand(a),
 		newLinkCommand(a),
 		newUnlinkCommand(a),

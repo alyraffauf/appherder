@@ -1,6 +1,7 @@
 package appherder
 
 import (
+	"bytes"
 	"context"
 	"net/http"
 	"net/http/httptest"
@@ -245,5 +246,95 @@ func TestParallelMapEmpty(t *testing.T) {
 	got := parallelMap(context.Background(), []int{}, 4, func(_ context.Context, n int) int { return n })
 	if len(got) != 0 {
 		t.Fatalf("got %v, want empty", got)
+	}
+}
+
+func TestAppendReviewedSourcePreservesExistingConfiguration(t *testing.T) {
+	data := []byte("# existing comment\n[sources]\n[sources.other]\ntype = 'static'\nurl = 'https://example.org/other.AppImage'\n")
+	config := updates.Config{
+		Type: "github", Owner: "publisher", Repo: "app", Tag: "latest",
+		Pattern: "App-*-x86_64.AppImage", AssetFamily: "app",
+	}
+	saved, err := appendSource(data, "app.v2", config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(string(saved), string(data)) {
+		t.Fatal("existing config text was rewritten")
+	}
+	path := filepath.Join(t.TempDir(), "config.toml")
+	if err := os.WriteFile(path, saved, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	decoded, err := readConfigFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if decoded.Sources["app.v2"] != config || decoded.Sources["other"].Type != "static" {
+		t.Fatalf("unexpected sources: %+v", decoded.Sources)
+	}
+	if _, err := appendSource(saved, "app.v2", config); err == nil {
+		t.Fatal("duplicate source was accepted")
+	}
+}
+
+func TestAppendReviewedSourcePreservesInlineTable(t *testing.T) {
+	data := []byte("# retained settings\nsources = { other = { type = 'static', url = 'https://example.org/other.AppImage' } } # inline comment\n")
+	cfg := updates.Config{Type: "github", Owner: "publisher", Repo: "app", Tag: "latest",
+		Pattern: "App-*.AppImage", AssetFamily: "app", AssetArch: "x86_64"}
+	got, err := appendSource(data, "app.v2", cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(string(got), "# retained settings\nsources = {") ||
+		!strings.HasSuffix(string(got), " other = { type = 'static', url = 'https://example.org/other.AppImage' } } # inline comment\n") {
+		t.Fatalf("existing table text was changed: %s", got)
+	}
+}
+
+func TestAppendReviewedSourceRejectsInvalidConfig(t *testing.T) {
+	data := []byte("max_saved_versions = 'three'\n")
+	_, err := appendSource(data, "app", updates.Config{Type: "github"})
+	if err == nil {
+		t.Fatal("saved a source into a config the application cannot load")
+	}
+}
+
+func TestApplyReviewedUpgradeKeepsDesktoplessAppIdentity(t *testing.T) {
+	if _, err := exec.LookPath("mksquashfs"); err != nil {
+		t.Skip("mksquashfs not installed")
+	}
+	image := makeAppImageFixture(t, map[string][]byte{"AppRun": []byte("#!/bin/sh\n")})
+	payload, err := os.ReadFile(image)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Write(payload)
+	}))
+	defer srv.Close()
+
+	app, home := newTestApp(t)
+	name := "mytool"
+	app.config.Sources = map[string]updates.Config{
+		name: {Type: "github", AssetFamily: name},
+	}
+	file := filepath.Join(home, "AppImages", name+".appimage")
+	if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(file, []byte("old build"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	result := app.ApplyUpgrades(context.Background(), []UpgradeCheck{{
+		Name: name, Available: true, Release: updates.Release{URL: srv.URL},
+	}}, nil)
+	if len(result) != 1 || result[0].Err != nil {
+		t.Fatalf("ApplyUpgrades = %+v", result)
+	}
+	got, err := os.ReadFile(file)
+	if err != nil || !bytes.Equal(got, payload) {
+		t.Fatalf("managed file was not replaced: %v", err)
 	}
 }

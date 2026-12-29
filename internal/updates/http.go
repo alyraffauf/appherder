@@ -35,6 +35,16 @@ const (
 	downloadIdleTimeout = 60 * time.Second
 )
 
+type httpStatusError struct {
+	code        int
+	description string
+	status      string
+}
+
+func (e *httpStatusError) Error() string {
+	return e.description + ": " + e.status
+}
+
 // idleTimeoutReader cancels stalled downloads without limiting total duration.
 type idleTimeoutReader struct {
 	reader  io.Reader
@@ -71,7 +81,7 @@ func httpGetOK(ctx context.Context, url, desc string, customize func(*http.Reque
 	}
 	if resp.StatusCode != http.StatusOK {
 		resp.Body.Close()
-		return nil, fmt.Errorf("%s: %s", desc, resp.Status)
+		return nil, &httpStatusError{code: resp.StatusCode, description: desc, status: resp.Status}
 	}
 	return resp, nil
 }

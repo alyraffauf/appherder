@@ -65,6 +65,8 @@ tag = "latest"
 pattern = "*-x86_64.AppImage"
 ```
 
+`appherder discover --save-source` can generate a source for an AppHerder-managed file. Its `asset_family` field ties the pattern to the reviewed build, and `asset_arch` records the installed architecture for subsequent checks and installs. If the current release has zero or multiple matching assets, the check reports an error for manual review.
+
 Set `GH_TOKEN` or `GITHUB_TOKEN` in the environment for higher API rate limits.
 
 ### gitlab
